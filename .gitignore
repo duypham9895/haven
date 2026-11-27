@@ -1,0 +1,8 @@
+# The project directory also holds live case records, cached pages and financial details.
+# During proposal review, track only the named documents.
+/*
+!/.gitignore
+!/AGENTS.md
+!/docs/
+/docs/*
+!/docs/README.md
