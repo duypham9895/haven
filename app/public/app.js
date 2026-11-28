@@ -17,7 +17,8 @@
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
     alert: '<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
     shield: '<path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4Z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/>',
-    external: '<path d="M13 4h7v7m-1-6-9 9m0-8H5v14h14v-5"/>'
+    external: '<path d="M13 4h7v7m-1-6-9 9m0-8H5v14h14v-5"/>',
+    video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>'
   };
   const aliases = {
     users: 'people', user: 'people', home: 'grid', family: 'people',
@@ -27,6 +28,8 @@
   };
   const main = document.querySelector('#main');
   let toastTimer, lastRoute = '', lastCaseVisit = null, pendingFocus = false, uiBound = false;
+  const detailCache = new Map();
+  const detailInflight = new Map();
 
   class ApiError extends Error {
     constructor(status, code, message) {
@@ -106,8 +109,8 @@
       </div>
       <div class="privacy-sections">
         <section>
-          <h3>1. Nguồn dữ liệu và phân loại tự động</h3>
-          <p>Danh mục hoàn cảnh được tổng hợp hằng ngày từ trang chính thức <strong>maiamgiadinhviet.vn</strong>. Các thông tin như tóm tắt, nhu cầu, tình trạng gia đình và mức độ ưu tiên được rút trích tự động và hỗ trợ phân loại bằng AI để bạn lọc nhanh, luôn đi kèm đường dẫn mở bài gốc để đối chiếu.</p>
+          <h3>1. Nguồn dữ liệu, hình ảnh và phân loại tự động</h3>
+          <p>Danh mục hoàn cảnh được tổng hợp hằng ngày từ trang chính thức <strong>maiamgiadinhviet.vn</strong>. Các thông tin như tóm tắt, nhu cầu, tình trạng gia đình và mức độ ưu tiên được rút trích tự động và hỗ trợ phân loại bằng AI để bạn lọc nhanh; ảnh đại diện trên trang chi tiết được tải trực tiếp từ maiamgiadinhviet.vn (không gửi referrer từ website).</p>
         </section>
         <section>
           <h3>2. Không lưu số tài khoản ngân hàng</h3>
@@ -187,6 +190,26 @@
     pendingFocus = true;
   }
 
+  function getCaseDetail(id) {
+    return detailCache.get(id) || null;
+  }
+
+  function ensureCaseDetail(id) {
+    if (!id) return Promise.resolve(null);
+    if (detailCache.has(id)) return Promise.resolve(detailCache.get(id));
+    if (detailInflight.has(id)) return detailInflight.get(id);
+    const req = apiFetch('/api/cases/' + encodeURIComponent(id))
+      .then(data => {
+        if (data && typeof data === 'object') detailCache.set(id, data);
+        return data;
+      })
+      .finally(() => {
+        detailInflight.delete(id);
+      });
+    detailInflight.set(id, req);
+    return req;
+  }
+
   window.UI = {
     esc,
     icon,
@@ -199,6 +222,8 @@
     openPrivacyDialog,
     render,
     apiFetch,
+    getCaseDetail,
+    ensureCaseDetail,
     ApiError,
     cases: [],
     mode: 'public',
@@ -208,6 +233,8 @@
 
   async function start() {
     UI.ready = false;
+    detailCache.clear();
+    detailInflight.clear();
     bindGlobalUi();
     main.innerHTML = '<p role="status">Đang tải danh mục hoàn cảnh…</p>';
     const [catalogRes] = await Promise.allSettled([

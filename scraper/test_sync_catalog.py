@@ -17,6 +17,7 @@ REPO_ROOT = SCRAPER_DIR.parent
 sys.path.insert(0, str(SCRAPER_DIR))
 
 import classify
+import enrich_cloud
 import sync_catalog
 
 SCHEMA_SQL = "\n".join(
@@ -84,6 +85,41 @@ class ClassifyTest(unittest.TestCase):
         self.assertIsNotNone(classify.infer_summary(story))
         ambiguous = "Em ở tỉnh Đồng Tháp nhưng phải lên bệnh viện ở TP. Hồ Chí Minh điều trị."
         self.assertIsNone(classify.infer_province(ambiguous))
+
+        # Coarsened address, kinship relation, both parents alive, illness, multi-paragraph story points
+        self.assertEqual(
+            classify.coarsen_address("Số 12, Thôn Thượng Phong, Xã Cao Phong, Tỉnh Phú Thọ"),
+            "Xã Cao Phong, Phú Thọ",
+        )
+        self.assertEqual(classify.coarsen_address("123 Lê Lợi, Phường 1"), "Phường 1")
+        self.assertEqual(
+            classify.coarsen_address("Số 5, Xã Long Điền, Tỉnh Bà Rịa - Vũng Tàu"),
+            "Xã Long Điền, Bà Rịa - Vũng Tàu",
+        )
+        self.assertIsNone(classify.coarsen_address("Số nhà 5, Xóm 2"))
+        self.assertEqual(classify.normalize_holder_relation("(Bà nội)"), "Bà nội")
+        self.assertEqual(classify.normalize_holder_relation("Ông"), "Ông")
+        self.assertEqual(classify.normalize_holder_relation("Dượng"), "Dượng")
+        self.assertEqual(classify.normalize_holder_relation("Mẹ ruột của em"), "Mẹ")
+        self.assertIsNone(classify.normalize_holder_relation("Nguyễn Văn A"))
+
+        both_parents_story = (
+            "Em Bùi Thị Linh Đan sinh năm 2014 sống cùng bố 38 tuổi dị tật cánh tay và mẹ 37 tuổi đi làm thuê xa nhà tại xã Cao Phong, tỉnh Phú Thọ. "
+            "Bà nội có khối bướu lớn trên mặt, bản thân em bị thoát vị bẹn chưa có tiền phẫu thuật. "
+            "Nhà không có nhà tắm, em ước mơ sau này trở thành bác sĩ."
+        )
+        self.assertEqual(classify.infer_parent_status(both_parents_story), "Còn cả cha mẹ")
+        self.assertEqual(classify.infer_coarsened_address(both_parents_story), "Xã Cao Phong, Phú Thọ")
+        illness = classify.infer_illness(both_parents_story) or ""
+        self.assertIn("Khối u / bướu", illness)
+        self.assertIn("Thoát vị bẹn", illness)
+        self.assertNotIn("U não", illness)
+        pts = classify.infer_story_points(
+            both_parents_story,
+            exclude_text="Em Bùi Thị Linh Đan sinh năm 2014 sống cùng bố 38 tuổi dị tật cánh tay và mẹ 37 tuổi đi làm thuê xa nhà tại xã Cao Phong, tỉnh Phú Thọ.",
+        )
+        self.assertGreaterEqual(len(pts), 2)
+        self.assertNotIn("làm thuê xa nhà tại xã Cao Phong", pts[0])
 
 
 class SyncCatalogTest(unittest.TestCase):
@@ -410,6 +446,125 @@ class SyncCatalogTest(unittest.TestCase):
             sync_catalog.sync_records(FakeClient(), rec_list, "2026-11-28T02:40:00Z", mark_missing_vanished=True)  # type: ignore[arg-type]
         self.assertEqual(len(calls), 2)
         self.assertTrue(all("UPDATE cases\nSET status = 'vanished'" not in s for s in calls))
+
+    def test_media_extraction_detail_upsert_and_mocked_gemini_enricher(self) -> None:
+        html_doc = (
+            '<!doctype html><html><head>'
+            '<title>Em Đan – Mái ấm gia đình Việt</title>'
+            '<meta property="og:image" content="https://maiamgiadinhviet.vn/wp-content/uploads/2026/11/linh-dan-1200x800.jpg">'
+            '</head><body class="postid-14667"><main>'
+            '<p>Tập 214</p><p>27-11-2026</p>'
+            '<figcaption>MC Lâm Vỹ Dạ và khách mời đồng hành cùng gia đình em.</figcaption>'
+            '<iframe src="https://www.youtube.com/embed/HM0Xid50D38"></iframe>'
+            '<a href="https://maiamgiadinhviet.vn/tap/tap-214/">Xem tập</a>'
+            '<p>Em 12 tuổi sống cùng bố 38 tuổi dị tật và mẹ 37 tuổi làm thuê xa nhà. Em bị thoát vị bẹn nhưng chưa có tiền mổ, ước mơ làm bác sĩ.</p>'
+            '<p>Chủ tài khoản: Bùi Văn Quyền (Cha)</p><p>STK: 0123456789012 - Agribank</p>'
+            '<p>' + ('Dữ kiện bổ sung đầy đủ cho bài viết. ' * 95) + '</p>'
+            '</main></body></html>'
+        )
+        key = os.urandom(32)
+        rec, detail, _, scrubbed_story = sync_catalog.parse_case_html_full(
+            html_doc,
+            "https://maiamgiadinhviet.vn/hoan-canh/bui-thi-linh-dan/",
+            "",
+            "2026-11-28T09:00:00Z",
+            key,
+        )
+        self.assertEqual(rec["parent_status"], "Còn cả cha mẹ")
+        self.assertEqual(detail["holder_relation"], "Cha")
+        self.assertEqual(detail["youtube_id"], "HM0Xid50D38")
+        self.assertEqual(detail["image_url"], "https://maiamgiadinhviet.vn/wp-content/uploads/2026/11/linh-dan-1200x800.jpg")
+        self.assertIn("Lâm Vỹ Dạ", str(detail["episode_cast"]))
+        self.assertTrue(str(detail["episode_cast"]).endswith("."))
+        self.assertFalse(str(detail["episode_cast"]).endswith("…"))
+        cast_trim = sync_catalog.extract_html_media_and_cast(
+            "<p>Tập 214 – Mái ấm gia đình Việt với sự dẫn dắt của MC Lâm Vỹ Dạ, MC Thanh Thanh Huyền và Đức Anh đã cùng nhau vượt qua các thử thách để giúp đỡ 3 hoàn cảnh là em Đan.</p>"
+        )
+        self.assertEqual(
+            cast_trim["episode_cast"],
+            "Tập 214 – Mái ấm gia đình Việt với sự dẫn dắt của MC Lâm Vỹ Dạ, MC Thanh Thanh Huyền và Đức Anh.",
+        )
+        self.assertEqual(detail["episode_url"], "https://maiamgiadinhviet.vn/tap/tap-214/")
+        self.assertGreaterEqual(len(detail["story_points"]), 2)  # type: ignore[arg-type]
+        self.assertNotIn("0123456789012", scrubbed_story)
+
+        # Reject banner fallback image
+        banner = sync_catalog.extract_html_media_and_cast(
+            '<meta property="og:image" content="https://maiamgiadinhviet.vn/wp-content/uploads/TRUY-CAP-HOA-SEN-HOME.png">'
+        )
+        self.assertIsNone(banner["image_url"])
+
+        # Validate SQLite case_details roundtrip & AI preservation over subsequent rule runs
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "detail.sqlite"
+            conn = sqlite3.connect(db_path)
+            conn.executescript(SCHEMA_SQL)
+            conn.close()
+            client = sync_catalog.SqliteClient(db_path)
+            try:
+                fake_ai_calls = 0
+
+                def mock_llm(_prompt: str, _schema: dict[str, object]) -> str:
+                    nonlocal fake_ai_calls
+                    fake_ai_calls += 1
+                    return json.dumps({
+                        "age": 12,
+                        "birth_year": 2014,
+                        "coarsened_address": "Thôn Tân Lập, Xã Cao Phong, Tỉnh Phú Thọ",
+                        "parent_status": "Còn cả cha mẹ",
+                        "illness": "Thoát vị bẹn; bố dị tật",
+                        "need": "Viện phí",
+                        "need_detail": "Phẫu thuật thoát vị bẹn",
+                        "summary": "Em Đan 12 tuổi sống trong gia đình khó khăn ở Phú Thọ. STK 999988887777.",
+                        "story_points": [
+                            "Học sinh lớp 7 sống cùng cha dị tật và mẹ làm thuê xa nhà.",
+                            "Bị thoát vị bẹn chưa đủ tiền mổ; ước mơ trở thành bác sĩ.",
+                        ],
+                        "priority": 5,
+                        "priority_reason": "Bệnh lý cần phẫu thuật sớm trong hoàn cảnh đa tầng khó khăn.",
+                        "holder_relation": "Cha",
+                    }, ensure_ascii=False)
+
+                enricher = enrich_cloud.GeminiEnricher(client_fn=mock_llm, min_interval_sec=0.0)
+                details_map = {str(rec["id"]): (detail, scrubbed_story)}
+                cnt1 = sync_catalog.apply_ai_enrichment(client, [rec], details_map, enricher=enricher)
+                self.assertEqual(cnt1, 1)
+                self.assertEqual(fake_ai_calls, 1)
+                self.assertEqual(rec["address"], "Xã Cao Phong, Phú Thọ")
+                self.assertNotIn("999988887777", str(rec["summary"]))
+                self.assertEqual(detail["detail_source"], "ai")
+
+                detail_stmt = sync_catalog.build_detail_upsert_statement(detail, "run-1", "2026-11-28T09:00:00Z")
+                self.assertEqual(len(detail_stmt["params"]), 13)
+                sync_catalog.sync_records(client, [rec], "2026-11-28T09:00:00Z", mark_missing_vanished=False, details=[detail])
+
+                # Unchanged story_sha1 with detail_source='ai' should skip LLM on next run
+                rec2, detail2, _, story2 = sync_catalog.parse_case_html_full(
+                    html_doc,
+                    "https://maiamgiadinhviet.vn/hoan-canh/bui-thi-linh-dan/",
+                    "",
+                    "2026-11-29T09:00:00Z",
+                    key,
+                )
+                cnt2 = sync_catalog.apply_ai_enrichment(client, [rec2], {str(rec2["id"]): (detail2, story2)}, enricher=enricher)
+                self.assertEqual(cnt2, 0)
+                self.assertEqual(fake_ai_calls, 1)
+
+                # Plain rule-only sync afterwards must NOT overwrite AI story_points_json or priority_reason
+                sync_catalog.sync_records(client, [rec2], "2026-11-29T09:00:00Z", mark_missing_vanished=False, details=[detail2])
+                row = client.conn.execute("SELECT priority_reason, detail_source FROM case_details WHERE case_id = ?", ("14667",)).fetchone()
+                self.assertEqual(row["detail_source"], "ai")
+                self.assertIn("phẫu thuật", row["priority_reason"])
+
+                # When story_sha1 changes under rule-only sync, stale AI priority_reason must be cleared
+                detail2["story_sha1"] = "changed-sha1"
+                detail2["detail_source"] = "rule"
+                sync_catalog.sync_records(client, [rec2], "2026-11-30T09:00:00Z", mark_missing_vanished=False, details=[detail2])
+                row2 = client.conn.execute("SELECT priority_reason, detail_source FROM case_details WHERE case_id = ?", ("14667",)).fetchone()
+                self.assertEqual(row2["detail_source"], "rule")
+                self.assertIsNone(row2["priority_reason"])
+            finally:
+                client.close()
 
 
 if __name__ == "__main__":

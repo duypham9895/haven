@@ -1,5 +1,5 @@
 import type { WorkerEnv } from "../cloudflare.config.js";
-import { getCatalog } from "./db.js";
+import { getCaseDetail, getCatalog } from "./db.js";
 import { applySecurityHeaders } from "./security.js";
 
 function json(
@@ -21,6 +21,15 @@ function etagMatches(headerValue: string | null, etag: string): boolean {
     .split(",")
     .map((part) => part.trim())
     .some((part) => part === "*" || part === etag || part === etag.replace(/^W\//, ""));
+}
+
+async function computeWeakEtag(payload: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 16);
+  return `W/"${hex}"`;
 }
 
 function logRequest(method: string, path: string, status: number, startedAt: number): void {
@@ -80,6 +89,44 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
         return json(payload, 200, {
           cacheControl,
           extraHeaders: etag ? { ETag: etag } : undefined,
+          bodyless: method === "HEAD",
+        });
+      }
+
+      if (path.startsWith("/api/cases/")) {
+        const rawId = path.slice("/api/cases/".length);
+        if (!rawId || !/^[A-Za-z0-9:_-]{1,64}$/.test(rawId)) {
+          status = 400;
+          return json({ code: "BAD_REQUEST", error: "Mã hoàn cảnh không hợp lệ." }, 400, {
+            bodyless: method === "HEAD",
+          });
+        }
+
+        const detail = await getCaseDetail(env.DB, rawId);
+        if (!detail) {
+          status = 404;
+          return json({ code: "NOT_FOUND", error: "Không tìm thấy hồ sơ hoàn cảnh." }, 404, {
+            bodyless: method === "HEAD",
+          });
+        }
+
+        const etag = await computeWeakEtag(detail);
+        const cacheControl = "public, max-age=300, stale-while-revalidate=600";
+        if (etagMatches(request.headers.get("If-None-Match"), etag)) {
+          status = 304;
+          return applySecurityHeaders(
+            new Response(null, {
+              status: 304,
+              headers: { ETag: etag },
+            }),
+            { cacheControl },
+          );
+        }
+
+        status = 200;
+        return json(detail, 200, {
+          cacheControl,
+          extraHeaders: { ETag: etag },
           bodyless: method === "HEAD",
         });
       }

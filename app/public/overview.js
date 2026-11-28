@@ -204,13 +204,13 @@
         <summary>
           <span class="notice-title">
             ${icon('shield', 16)}
-            <span><strong>Minh bạch dữ liệu:</strong> Danh mục gom tự động từ maiamgiadinhviet.vn (phân loại hỗ trợ bằng AI), không lưu số tài khoản ngân hàng, sổ quyên góp chỉ lưu cục bộ trên máy bạn.</span>
+            <span><strong>Minh bạch dữ liệu:</strong> Danh mục và ảnh tải từ maiamgiadinhviet.vn (tóm tắt hỗ trợ AI), không lưu STK ngân hàng, sổ quyên góp chỉ lưu cục bộ trên máy bạn.</span>
           </span>
           ${icon('chevron', 16)}
         </summary>
         <div class="notice-body">
           <ul>
-            <li><strong>Tổng hợp và phân loại AI:</strong> Các trường tóm tắt, nhu cầu, tình trạng và mức độ ưu tiên được chuẩn hóa từ bài viết nguồn để lọc nhanh. Luôn có nút mở bài gốc để đối chiếu.</li>
+            <li><strong>Tổng hợp, ảnh nguồn và phân loại AI:</strong> Tóm tắt, nhu cầu, tình trạng và mức độ ưu tiên được chuẩn hóa từ bài viết nguồn; ảnh hoàn cảnh trên trang chi tiết được tải trực tiếp từ maiamgiadinhviet.vn.</li>
             <li><strong>Không lưu số tài khoản ngân hàng:</strong> Hệ thống không lưu STK hay tên chủ tài khoản. Hãy xem trực tiếp trên maiamgiadinhviet.vn trước khi chuyển khoản.</li>
             <li><strong>Quyền riêng tư sổ quyên góp:</strong> Mọi khoản góp bạn tự ghi chỉ nằm trong bộ nhớ trình duyệt (IndexedDB) trên thiết bị này. Không ai khác biết bạn đã góp bao nhiêu và dữ liệu không tự đồng bộ giữa các máy.</li>
           </ul>

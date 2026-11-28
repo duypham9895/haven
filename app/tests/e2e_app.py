@@ -135,12 +135,36 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
         expect(page.locator(".cc-result-title strong")).to_have_text(f"{p5_count} hồ sơ")
 
         page.locator('[data-cc-reset]').click()
-        target_case = next((c for c in active_cases if c.get("summary") and c.get("url")), active_cases[0])
+        target_case = next(
+            (c for c in active_cases if c["id"] == "14667"),
+            next((c for c in active_cases if c.get("summary") and c.get("url")), active_cases[0]),
+        )
         page.locator('[data-cc-query]').fill(target_case["id"])
         expect(page.locator(".cc-result-title strong")).to_have_text("1 hồ sơ")
         page.locator(f'[data-cc-open="{target_case["id"]}"]').click()
+        expect(page.locator(".cc-points li").first).to_be_visible()
         expect(page.locator(".cc-detail-metrics")).to_have_count(0)
-        expect(page.locator(".cc-gifts")).to_contain_text("chỉ lưu cục bộ trên máy bạn")
+        expect(page.locator(".cc-gifts")).to_have_count(0)
+        hero_img = page.locator(".cc-hero-figure img")
+        expect(hero_img).to_be_visible()
+        hero_src = hero_img.get_attribute("src") or ""
+        assert hero_src.startswith("https://maiamgiadinhviet.vn/") and "TRUY-CAP-HOA-SEN-HOME" not in hero_src, hero_src
+        page.wait_for_function(
+            "() => { const i = document.querySelector('.cc-hero-figure img'); return !i || i.complete; }",
+            timeout=10000,
+        )
+        if page.locator(".cc-hero-figure img").count() > 0:
+            nat_w = page.locator(".cc-hero-figure img").evaluate("el => el.naturalWidth")
+            assert nat_w > 0, f"Hero image failed to decode: {hero_src}"
+        if target_case["id"] == "14667":
+            assert page.locator(".cc-points li").count() >= 2
+            expect(page.locator('.cc-detail-actions a[href*="HM0Xid50D38"]')).to_contain_text("Xem phát sóng")
+            expect(page.locator(".cc-info")).to_contain_text("Còn cả cha mẹ")
+            expect(page.locator(".cc-info")).to_contain_text("Người nhận hỗ trợ")
+            expect(page.locator(".cc-info")).to_contain_text("Cha")
+            expect(page.locator(".cc-related-wrap")).to_contain_text("Cùng Tập 214")
+        if screenshots_dir:
+            page.screenshot(path=str(screenshots_dir / f"desktop-case-{target_case['id']}.png"))
         if target_case.get("summary"):
             expect(page.locator(".cc-summary-text")).to_contain_text(target_case["summary"][:30])
 
@@ -243,6 +267,28 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
         page.get_by_role("button", name="Xác nhận nhập sổ").click()
         expect(page.locator(".lg-stat strong")).to_have_text(["500.000 ₫", "2", "1", "250.000 ₫"])
 
+        # Post-donation detail view reveals both metrics & personal history, while voiding all active rows hides .cc-detail-metrics but retains voided audit rows
+        page.goto(f"{url}#case/{target_case['id']}")
+        expect(page.locator(".cc-detail-metrics")).to_have_count(1)
+        expect(page.locator(".cc-gifts")).to_have_count(1)
+        page.locator('#nav a[href="#ledger"]').click()
+        active_loc = page.locator(".lg-transaction:not(.is-void)")
+        while active_loc.count() > 0:
+            before_cnt = active_loc.count()
+            active_loc.first.get_by_role("button").click()
+            page.get_by_role("button", name="Xác nhận hủy").click()
+            expect(active_loc).to_have_count(before_cnt - 1)
+        page.goto(f"{url}#case/{target_case['id']}")
+        expect(page.locator(".cc-detail-metrics")).to_have_count(0)
+        expect(page.locator(".cc-gifts")).to_have_count(1)
+        expect(page.locator(".cc-gifts")).to_contain_text("Đã hủy")
+
+        # Reset Cases filters so the responsive sweep checks the full populated catalog table
+        page.goto(f"{url}#cases")
+        if page.locator("[data-cc-reset]").count() > 0:
+            page.locator("[data-cc-reset]").click()
+        expect(page.locator(".cc-table tbody tr").first).to_be_visible()
+
         # 6. Responsive + zero-overlap + tap targets + mobile screenshots + reduced motion
         for vp in ((1440, 900), (390, 844), (360, 780), (667, 375)):
             page.set_viewport_size({"width": vp[0], "height": vp[1]})
@@ -252,8 +298,15 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
                 expect(page.locator("#main h1")).to_be_visible()
                 if route == "cases" and vp[0] == 390:
                     expect(page.locator(".cc-table tbody td.cc-col-context").first).to_be_visible()
-                if screenshots_dir and vp == (390, 844) and route in ("overview", "cases", "ledger"):
-                    page.screenshot(path=str(screenshots_dir / f"mobile-{route}.png"))
+                if route == f"case/{target_case['id']}":
+                    expect(page.locator(".cc-points li").first).to_be_visible()
+                    page.wait_for_function(
+                        "() => { const i = document.querySelector('.cc-hero-figure img'); return !i || i.complete; }",
+                        timeout=10000,
+                    )
+                if screenshots_dir and vp == (390, 844) and route in ("overview", "cases", f"case/{target_case['id']}", "ledger"):
+                    shot_name = route.replace("/", "-")
+                    page.screenshot(path=str(screenshots_dir / f"mobile-{shot_name}.png"))
 
                 overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                 assert overflow <= 0, (vp, route, overflow)

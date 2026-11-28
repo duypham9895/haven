@@ -2,7 +2,7 @@ const BASE_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  "img-src 'self' data: https://maiamgiadinhviet.vn",
   "connect-src 'self'",
   "font-src 'self'",
   "object-src 'none'",

@@ -77,6 +77,8 @@ app/*.sqlite*
 !/scraper/
 /scraper/*
 !/scraper/classify.py
+!/scraper/enrich_cloud.py
+!/scraper/requirements.txt
 !/scraper/sync_catalog.py
 !/scraper/test_sync_catalog.py
 scraper/__pycache__/

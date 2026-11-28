@@ -426,6 +426,60 @@
   gap: 10px;
 }
 
+.cc-story-hero.has-media {
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.9fr);
+  gap: 20px 24px;
+  align-items: start;
+}
+
+.cc-story-copy {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cc-points {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 7px;
+  max-width: 65ch;
+  font-size: 0.93rem;
+  line-height: 1.52;
+  color: var(--cc-ink);
+}
+
+.cc-hero-figure {
+  margin: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.cc-hero-figure img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--bg-soft, #f3f1eb);
+  display: block;
+}
+
+.cc-hero-figure figcaption {
+  font-size: 0.79rem;
+  color: var(--cc-muted);
+  line-height: 1.35;
+}
+
+.cc-prio-reason {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.81rem;
+  font-weight: 450;
+  color: var(--cc-muted);
+  line-height: 1.4;
+}
+
 .cc-summary-text {
   max-width: 65ch;
   font-size: 0.95rem;
@@ -481,8 +535,62 @@
 }
 
 .cc-info,
+.cc-episode-box,
 .cc-gifts {
   padding: 21px 23px;
+}
+
+.cc-episode-box {
+  display: grid;
+  gap: 12px;
+}
+
+.cc-episode-cast {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--cc-ink);
+  max-width: 68ch;
+}
+
+.cc-related-wrap {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--cc-line);
+  padding-top: 12px;
+}
+
+.cc-related-label {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--cc-muted);
+}
+
+.cc-related-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-related-btn {
+  min-height: 44px;
+  padding: 8px 13px;
+  border: 1px solid var(--cc-line);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--cc-ink);
+  font: inherit;
+  font-size: 0.86rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cc-related-btn span {
+  color: var(--cc-muted);
+  font-size: 0.82rem;
 }
 
 .cc-section-title {
@@ -619,11 +727,22 @@
   }
 }
 
+@media (max-width: 780px) {
+  .cc-story-hero.has-media {
+    grid-template-columns: 1fr;
+  }
+
+  .cc-hero-figure {
+    order: -1;
+  }
+}
+
 @media (max-width: 600px) {
   .cc-filters,
   .cc-results,
   .cc-summary-box,
   .cc-info,
+  .cc-episode-box,
   .cc-gifts {
     padding-inline: 15px;
   }
@@ -717,8 +836,10 @@
     background: #f6f8f3;
   }
 
-  .cc-pages button:hover:not(:disabled) {
+  .cc-pages button:hover:not(:disabled),
+  .cc-related-btn:hover {
     background: #edf0e8;
+    border-color: var(--cc-line);
   }
 }
 

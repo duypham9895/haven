@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import classify
+import enrich_cloud
 
 UA = (
     "MaiAmGiaDinhVietCatalogSync/1.0 "
@@ -273,18 +274,102 @@ def _extract_transient_accounts(body_text: str) -> list[tuple[str, str, str]]:
     return out
 
 
-def parse_case_html(
+_OG_IMAGE_META_RE = re.compile(
+    r'<meta[^>]+(?:property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']|content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\'])',
+    re.I,
+)
+_YOUTUBE_ID_RE = re.compile(
+    r"(?:youtube\.com/(?:embed/|watch\?v=)|youtu\.be/)([A-Za-z0-9_-]{11})"
+)
+_EPISODE_LINK_RE = re.compile(
+    r'<a[^>]+href=["\'](https://maiamgiadinhviet\.vn/(?:tap|tap-phat-song)/[^"\'#?]+/?)["\']',
+    re.I,
+)
+_FIGCAPTION_RE = re.compile(r"<figcaption[^>]*>(.*?)</figcaption>", re.I | re.S)
+_CAST_LINE_RE = re.compile(
+    r"(?i)\b(?:mc|nghệ sĩ|ca sĩ|diễn viên|khách mời|cùng với|dẫn chương trình)\b"
+)
+
+
+def _sanitize_source_media_url(raw: str | None, *, require_image: bool = False) -> str | None:
+    if not raw:
+        return None
+    cleaned = html.unescape(raw).strip()
+    if not cleaned.startswith("https://maiamgiadinhviet.vn/"):
+        return None
+    if require_image and re.search(r"TRUY-CAP-HOA-SEN-HOME|thumb-magdv", cleaned, re.I):
+        return None
+    return cleaned
+
+
+_CAST_TAIL_TRIM_RE = re.compile(
+    r"(?i)(?:\.\s*)?(?:hai\s+khách\s+mời\s+đã|đã\s+cùng\s+nhau|cùng\s+nhau\s+vượt\s+qua|để\s+giúp\s+đỡ\s+(?:cho\s+)?\d+\s+hoàn\s+cảnh).*$"
+)
+
+
+def _trim_episode_cast(raw: str | None) -> str | None:
+    cleaned = classify.scrub_text(raw, max_len=320)
+    if not cleaned:
+        return None
+    trimmed = _CAST_TAIL_TRIM_RE.sub("", cleaned).strip(" ,;.-–—")
+    if not trimmed:
+        return None
+    if len(trimmed) > 220:
+        return classify.scrub_text(trimmed, max_len=220)
+    return trimmed + "."
+
+
+def extract_html_media_and_cast(raw_html: str) -> dict[str, str | None]:
+    """Extract safe source og:image, YouTube video ID, episode archive URL, and MC/guest caption."""
+    image_url: str | None = None
+    og_m = _OG_IMAGE_META_RE.search(raw_html)
+    if og_m:
+        image_url = _sanitize_source_media_url(og_m.group(1) or og_m.group(2), require_image=True)
+
+    youtube_id: str | None = None
+    yt_m = _YOUTUBE_ID_RE.search(raw_html)
+    if yt_m:
+        youtube_id = yt_m.group(1)
+
+    episode_url: str | None = None
+    ep_m = _EPISODE_LINK_RE.search(raw_html)
+    if ep_m:
+        episode_url = _sanitize_source_media_url(ep_m.group(1), require_image=False)
+
+    episode_cast: str | None = None
+    for cap_m in _FIGCAPTION_RE.finditer(raw_html):
+        text = re.sub(r"<[^>]+>", " ", cap_m.group(1))
+        text = html.unescape(text)
+        if text and _CAST_LINE_RE.search(text):
+            episode_cast = _trim_episode_cast(text)
+            if episode_cast:
+                break
+
+    if not episode_cast:
+        cleaned_text = _clean_html_text(raw_html)
+        for ln in cleaned_text.split("\n"):
+            if _CAST_LINE_RE.search(ln) and len(ln.strip()) >= 12:
+                cand = _trim_episode_cast(ln)
+                if cand:
+                    episode_cast = cand
+                    break
+
+    return {
+        "image_url": image_url,
+        "youtube_id": youtube_id,
+        "episode_url": episode_url,
+        "episode_cast": episode_cast,
+    }
+
+
+def parse_case_html_full(
     raw_html: str,
     url: str,
     lastmod: str,
     verified_iso: str,
     ephemeral_key: bytes,
-) -> tuple[dict[str, object], str | None]:
-    """Extract ONLY allowlisted catalog metadata + transient HMAC of primary account.
-
-    Returns (record_dict, primary_account_hmac_or_none). Raw HTML, story text,
-    and account details never leave this function.
-    """
+) -> tuple[dict[str, object], dict[str, object], str | None, str]:
+    """Extract allowlisted public record, case_details payload, transient account HMAC, and scrubbed story."""
     slug = url.rstrip("/").split("/")[-1]
     pid_m = re.search(r"postid-(\d+)", raw_html)
     case_id = pid_m.group(1) if pid_m else f"slug:{slug}"
@@ -367,8 +452,14 @@ def parse_case_html(
         if code in ALLOWED_REVIEW_REASONS and code not in reasons:
             reasons.append(code)
 
+    holder_relation_hint: str | None = None
     if uniq:
         holder_raw, primary_num, bank_raw = uniq[0]
+        rel_paren = re.search(r"[\(\[]([^)\]]+)[\)\]]", holder_raw)
+        if rel_paren:
+            holder_relation_hint = classify.normalize_holder_relation(rel_paren.group(1))
+        if not holder_relation_hint:
+            holder_relation_hint = classify.normalize_holder_relation(holder_raw)
         holder_clean = re.sub(r"[\(\[][^)\]]*[\)\]]", "", holder_raw).strip()
         if not holder_clean or not _known_bank(bank_raw) or not (6 <= len(primary_num) <= 20):
             needs_review = True
@@ -395,10 +486,17 @@ def parse_case_html(
     province = classify.infer_province(story)
     group_name = classify.infer_group(story)
     age, birth_year = classify.infer_age(story, iso_date)
+    address = classify.infer_coarsened_address(story)
     parent_status = classify.infer_parent_status(story)
+    illness = classify.infer_illness(story)
     need = classify.infer_need(story)
     summary = classify.infer_summary(story)
-    has_context = any(v is not None for v in (age, birth_year, parent_status, need, summary))
+    story_points = classify.infer_story_points(story, exclude_text=summary)
+    media = extract_html_media_and_cast(raw_html)
+    story_sha1 = hashlib.sha1(story.encode("utf-8")).hexdigest() if story else None
+    has_context = any(
+        v is not None for v in (age, birth_year, address, parent_status, illness, need, summary)
+    )
     has_bank_info = 1 if (uniq and "no_account" not in reasons) else 0
     safe_url = url.strip() if CASE_URL_RE.fullmatch(url.strip()) else None
 
@@ -414,9 +512,9 @@ def parse_case_html(
         "group_source": "rule" if group_name is not None else None,
         "age": age,
         "birth_year": birth_year,
-        "address": None,
+        "address": address,
         "parent_status": parent_status,
-        "illness": None,
+        "illness": illness,
         "need": need,
         "need_detail": None,
         "summary": summary,
@@ -433,6 +531,38 @@ def parse_case_html(
         "lastmod": lastmod or None,
     }
     assert set(record.keys()) == ALLOWED_CASE_KEYS
+
+    detail: dict[str, object] = {
+        "case_id": case_id,
+        "story_sha1": story_sha1,
+        "story_points": story_points,
+        "priority_reason": None,
+        "holder_relation": holder_relation_hint,
+        "coarsened_address": address,
+        "episode_cast": media["episode_cast"],
+        "episode_url": media["episode_url"],
+        "youtube_id": media["youtube_id"],
+        "image_url": media["image_url"],
+        "detail_source": "rule" if (story_points or media["image_url"] or holder_relation_hint) else None,
+    }
+    story_for_ai = story
+    for h_raw, _, _ in uniq:
+        h_name = re.sub(r"[\(\[][^)\]]*[\)\]]", "", h_raw).strip()
+        if len(h_name) >= 4:
+            story_for_ai = re.sub(re.escape(h_name), "[đã ẩn]", story_for_ai, flags=re.I)
+    scrubbed_story = classify.scrub_text(story_for_ai, max_len=8000) or ""
+    return record, detail, acct_hmac, scrubbed_story
+
+
+def parse_case_html(
+    raw_html: str,
+    url: str,
+    lastmod: str,
+    verified_iso: str,
+    ephemeral_key: bytes,
+) -> tuple[dict[str, object], str | None]:
+    """Backwards-compatible public record parser returning (record_dict, primary_account_hmac)."""
+    record, _, acct_hmac, _ = parse_case_html_full(raw_html, url, lastmod, verified_iso, ephemeral_key)
     return record, acct_hmac
 
 
@@ -575,14 +705,35 @@ def _clean_review_reasons(raw: object) -> str | None:
     return ", ".join(unique) if unique else None
 
 
-def records_from_state(state_path: Path) -> tuple[list[dict[str, object]], str]:
-    """Project ONLY allowlisted fields from local state.json for one-time DB seeding."""
+def _index_local_pages(pages_dir: Path) -> dict[str, Path]:
+    """Map post IDs and slugs from cached HTML files in pages/ when present."""
+    if not pages_dir.is_dir():
+        return {}
+    mapping: dict[str, Path] = {}
+    for p in pages_dir.glob("*.html"):
+        mapping[p.stem] = p
+        try:
+            head = p.read_text(encoding="utf-8", errors="replace")[:12000]
+            pid_m = re.search(r"postid-(\d+)", head)
+            if pid_m:
+                mapping.setdefault(pid_m.group(1), p)
+        except OSError:
+            continue
+    return mapping
+
+
+def records_from_state(
+    state_path: Path,
+    collect_details: dict[str, tuple[dict[str, object], str]] | None = None,
+) -> tuple[list[dict[str, object]], str]:
+    """Project ONLY allowlisted fields from local state.json (+ sibling pages/ HTML if present)."""
     state = json.loads(state_path.read_text(encoding="utf-8"))
     entries = state.get("entries")
     as_of = _utc_iso(state.get("last_success_utc"))
     if not isinstance(entries, dict) or not entries or not as_of:
         raise ValueError("Incomplete state.json")
 
+    page_map = _index_local_pages(state_path.parent / "pages")
     records: list[dict[str, object]] = []
     for key, entry in entries.items():
         if not isinstance(entry, dict):
@@ -615,18 +766,20 @@ def records_from_state(state_path: Path) -> tuple[list[dict[str, object]], str]:
 
         age = _parse_int_in_range(render.get("tuoi"), 1, 100)
         birth_year = _parse_int_in_range(render.get("nam_sinh"), 1950, 2030)
-        address = classify.scrub_text(render.get("dia_chi"), max_len=140)
+        address = classify.coarsen_address(render.get("dia_chi"))
         parent_status = classify.normalize_parent_status(render.get("tinh_trang_cha_me"))
         illness = classify.scrub_text(render.get("benh_tat"), max_len=200)
         need, need_detail = classify.normalize_need(render.get("nhu_cau"))
         summary = classify.scrub_text(render.get("tom_tat"), max_len=260)
         priority = _parse_int_in_range(render.get("muc_do"), 1, 5)
-        has_seed_context = any(
-            v is not None
-            for v in (age, birth_year, address, parent_status, illness, need, need_detail, summary, priority)
-        )
+        has_seed_context = bool(render.get("tom_tat") or render.get("muc_do"))
         used_rule_context = False
         if story_text:
+            if address is None:
+                inf_addr = classify.infer_coarsened_address(story_text)
+                if inf_addr is not None:
+                    address = inf_addr
+                    used_rule_context = True
             if age is None or birth_year is None:
                 inf_age, inf_by = classify.infer_age(story_text, iso_date)
                 if age is None and inf_age is not None:
@@ -639,6 +792,11 @@ def records_from_state(state_path: Path) -> tuple[list[dict[str, object]], str]:
                 inf_parent = classify.infer_parent_status(story_text)
                 if inf_parent is not None:
                     parent_status = inf_parent
+                    used_rule_context = True
+            if illness is None:
+                inf_illness = classify.infer_illness(story_text)
+                if inf_illness is not None:
+                    illness = inf_illness
                     used_rule_context = True
             if need is None:
                 inf_need = classify.infer_need(story_text)
@@ -692,6 +850,45 @@ def records_from_state(state_path: Path) -> tuple[list[dict[str, object]], str]:
         }
         assert set(rec.keys()) == ALLOWED_CASE_KEYS
         records.append(rec)
+
+        if collect_details is not None:
+            media: dict[str, str | None] = {
+                "image_url": None,
+                "youtube_id": None,
+                "episode_url": _sanitize_source_media_url(render.get("episode_url") if isinstance(render.get("episode_url"), str) else None),
+                "episode_cast": None,
+            }
+            page_path = page_map.get(str(key)) or (page_map.get(slug) if slug else None)
+            if page_path is not None:
+                try:
+                    raw_html = page_path.read_text(encoding="utf-8", errors="replace")
+                    extracted = extract_html_media_and_cast(raw_html)
+                    media["image_url"] = extracted["image_url"]
+                    media["youtube_id"] = extracted["youtube_id"]
+                    media["episode_url"] = extracted["episode_url"] or media["episode_url"]
+                    media["episode_cast"] = extracted["episode_cast"]
+                except OSError:
+                    pass
+            story_points = classify.infer_story_points(story_text, exclude_text=summary)
+            holder_relation = classify.normalize_holder_relation(render.get("holder_relation"))
+            story_sha1 = str(entry.get("story_sha1") or "").strip() or (
+                hashlib.sha1(story_text.encode("utf-8")).hexdigest() if story_text else None
+            )
+            detail_src = "seed" if (has_seed_context and render.get("tom_tat")) else ("rule" if (story_points or media["image_url"] or holder_relation) else None)
+            detail: dict[str, object] = {
+                "case_id": str(key),
+                "story_sha1": story_sha1,
+                "story_points": story_points,
+                "priority_reason": None,
+                "holder_relation": holder_relation,
+                "coarsened_address": address,
+                "episode_cast": media["episode_cast"],
+                "episode_url": media["episode_url"],
+                "youtube_id": media["youtube_id"],
+                "image_url": media["image_url"],
+                "detail_source": detail_src,
+            }
+            collect_details[str(key)] = (detail, classify.scrub_text(story_text, max_len=8000) or "")
     return records, as_of
 
 
@@ -736,43 +933,45 @@ ON CONFLICT(id) DO UPDATE SET
     ELSE cases.group_source
   END,
   age = CASE
-    WHEN cases.context_source = 'seed' AND cases.age IS NOT NULL THEN cases.age
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND cases.age IS NOT NULL THEN cases.age
     ELSE COALESCE(excluded.age, cases.age)
   END,
   birth_year = CASE
-    WHEN cases.context_source = 'seed' AND cases.birth_year IS NOT NULL THEN cases.birth_year
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND cases.birth_year IS NOT NULL THEN cases.birth_year
     ELSE COALESCE(excluded.birth_year, cases.birth_year)
   END,
   address = CASE
-    WHEN cases.context_source = 'seed' AND NULLIF(cases.address, '') IS NOT NULL THEN cases.address
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND NULLIF(cases.address, '') IS NOT NULL THEN cases.address
     ELSE COALESCE(excluded.address, NULLIF(cases.address, ''))
   END,
   parent_status = CASE
-    WHEN cases.context_source = 'seed' AND NULLIF(cases.parent_status, '') IS NOT NULL THEN cases.parent_status
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND NULLIF(cases.parent_status, '') IS NOT NULL THEN cases.parent_status
     ELSE COALESCE(excluded.parent_status, NULLIF(cases.parent_status, ''))
   END,
   illness = CASE
-    WHEN cases.context_source = 'seed' AND NULLIF(cases.illness, '') IS NOT NULL THEN cases.illness
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND NULLIF(cases.illness, '') IS NOT NULL THEN cases.illness
     ELSE COALESCE(excluded.illness, NULLIF(cases.illness, ''))
   END,
   need = CASE
-    WHEN cases.context_source = 'seed' AND NULLIF(cases.need, '') IS NOT NULL THEN cases.need
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND NULLIF(cases.need, '') IS NOT NULL THEN cases.need
     ELSE COALESCE(excluded.need, NULLIF(cases.need, ''))
   END,
   need_detail = CASE
-    WHEN cases.context_source = 'seed' AND NULLIF(cases.need_detail, '') IS NOT NULL THEN cases.need_detail
+    WHEN excluded.context_source = 'ai' THEN excluded.need_detail
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND NULLIF(cases.need_detail, '') IS NOT NULL THEN cases.need_detail
     ELSE COALESCE(excluded.need_detail, NULLIF(cases.need_detail, ''))
   END,
   summary = CASE
-    WHEN cases.context_source = 'seed' AND NULLIF(cases.summary, '') IS NOT NULL THEN cases.summary
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND NULLIF(cases.summary, '') IS NOT NULL THEN cases.summary
     ELSE COALESCE(excluded.summary, NULLIF(cases.summary, ''))
   END,
   priority = CASE
-    WHEN cases.context_source = 'seed' AND cases.priority IS NOT NULL THEN cases.priority
+    WHEN cases.context_source IN ('seed', 'ai') AND COALESCE(excluded.context_source, '') != 'ai' AND cases.priority IS NOT NULL THEN cases.priority
     ELSE COALESCE(excluded.priority, cases.priority)
   END,
   context_source = CASE
-    WHEN cases.context_source = 'seed' THEN 'seed'
+    WHEN excluded.context_source = 'ai' THEN 'ai'
+    WHEN cases.context_source IN ('seed', 'ai') THEN cases.context_source
     WHEN excluded.context_source IS NOT NULL THEN excluded.context_source
     ELSE cases.context_source
   END,
@@ -800,6 +999,66 @@ ON CONFLICT(id) DO UPDATE SET
   catalog_version = excluded.catalog_version,
   active_count = excluded.active_count,
   vanished_count = excluded.vanished_count,
+  updated_at = excluded.updated_at"""
+
+UPSERT_CASE_DETAIL_SQL = """INSERT INTO case_details (
+  case_id, story_sha1, story_points_json, priority_reason,
+  holder_relation, coarsened_address, episode_cast, episode_url,
+  youtube_id, image_url, detail_source, last_seen_run, updated_at
+) VALUES (
+  ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
+  NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
+  NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?
+)
+ON CONFLICT(case_id) DO UPDATE SET
+  story_sha1 = COALESCE(NULLIF(excluded.story_sha1, ''), case_details.story_sha1),
+  story_points_json = CASE
+    WHEN case_details.detail_source IN ('seed', 'ai')
+      AND COALESCE(case_details.story_sha1, '') = COALESCE(NULLIF(excluded.story_sha1, ''), '')
+      AND COALESCE(excluded.detail_source, '') != 'ai'
+      AND NULLIF(case_details.story_points_json, '') IS NOT NULL
+    THEN case_details.story_points_json
+    ELSE COALESCE(NULLIF(excluded.story_points_json, ''), case_details.story_points_json)
+  END,
+  priority_reason = CASE
+    WHEN case_details.detail_source IN ('seed', 'ai')
+      AND COALESCE(case_details.story_sha1, '') = COALESCE(NULLIF(excluded.story_sha1, ''), '')
+      AND COALESCE(excluded.detail_source, '') != 'ai'
+      AND NULLIF(case_details.priority_reason, '') IS NOT NULL
+    THEN case_details.priority_reason
+    WHEN COALESCE(excluded.detail_source, '') != 'ai'
+      AND COALESCE(case_details.story_sha1, '') != COALESCE(NULLIF(excluded.story_sha1, ''), '')
+    THEN NULLIF(excluded.priority_reason, '')
+    ELSE COALESCE(NULLIF(excluded.priority_reason, ''), case_details.priority_reason)
+  END,
+  holder_relation = CASE
+    WHEN case_details.detail_source IN ('seed', 'ai')
+      AND COALESCE(case_details.story_sha1, '') = COALESCE(NULLIF(excluded.story_sha1, ''), '')
+      AND COALESCE(excluded.detail_source, '') != 'ai'
+      AND NULLIF(case_details.holder_relation, '') IS NOT NULL
+    THEN case_details.holder_relation
+    ELSE COALESCE(NULLIF(excluded.holder_relation, ''), case_details.holder_relation)
+  END,
+  coarsened_address = CASE
+    WHEN case_details.detail_source IN ('seed', 'ai')
+      AND COALESCE(case_details.story_sha1, '') = COALESCE(NULLIF(excluded.story_sha1, ''), '')
+      AND COALESCE(excluded.detail_source, '') != 'ai'
+      AND NULLIF(case_details.coarsened_address, '') IS NOT NULL
+    THEN case_details.coarsened_address
+    ELSE COALESCE(NULLIF(excluded.coarsened_address, ''), case_details.coarsened_address)
+  END,
+  episode_cast = COALESCE(NULLIF(excluded.episode_cast, ''), case_details.episode_cast),
+  episode_url = COALESCE(NULLIF(excluded.episode_url, ''), case_details.episode_url),
+  youtube_id = COALESCE(NULLIF(excluded.youtube_id, ''), case_details.youtube_id),
+  image_url = COALESCE(NULLIF(excluded.image_url, ''), case_details.image_url),
+  detail_source = CASE
+    WHEN excluded.detail_source = 'ai' THEN 'ai'
+    WHEN case_details.detail_source IN ('seed', 'ai')
+      AND COALESCE(case_details.story_sha1, '') = COALESCE(NULLIF(excluded.story_sha1, ''), '')
+    THEN case_details.detail_source
+    ELSE COALESCE(NULLIF(excluded.detail_source, ''), case_details.detail_source)
+  END,
+  last_seen_run = excluded.last_seen_run,
   updated_at = excluded.updated_at"""
 
 
@@ -861,6 +1120,36 @@ def build_upsert_statement(
     ]
     checked = _assert_d1_params(params)
     return {"sql": UPSERT_CASE_SQL, "params": checked}
+
+
+def build_detail_upsert_statement(
+    detail: dict[str, object],
+    run_id: str,
+    updated_at: str,
+) -> dict[str, object]:
+    raw_points = detail.get("story_points")
+    points_json = ""
+    if isinstance(raw_points, list) and raw_points:
+        clean_pts = [str(p).strip() for p in raw_points if isinstance(p, str) and p.strip()]
+        if clean_pts:
+            points_json = json.dumps(clean_pts[:6], ensure_ascii=False)
+    params: list[object] = [
+        _as_param(detail["case_id"]),
+        _as_param(detail.get("story_sha1")),
+        points_json,
+        _as_param(detail.get("priority_reason")),
+        _as_param(detail.get("holder_relation")),
+        _as_param(detail.get("coarsened_address")),
+        _as_param(detail.get("episode_cast")),
+        _as_param(detail.get("episode_url")),
+        _as_param(detail.get("youtube_id")),
+        _as_param(detail.get("image_url")),
+        _as_param(detail.get("detail_source")),
+        run_id,
+        updated_at,
+    ]
+    checked = _assert_d1_params(params)
+    return {"sql": UPSERT_CASE_DETAIL_SQL, "params": checked}
 
 
 class D1RestClient:
@@ -928,6 +1217,21 @@ class D1RestClient:
         rows = res[0].get("results") or []
         return int(rows[0]["cnt"]) if rows else 0
 
+    def existing_detail_states(self) -> dict[str, tuple[str | None, str | None]]:
+        res = self.execute_batch([{
+            "sql": "SELECT case_id, story_sha1, detail_source FROM case_details",
+            "params": [],
+        }])
+        rows = res[0].get("results") or []
+        return {
+            str(r["case_id"]): (
+                str(r["story_sha1"]) if r.get("story_sha1") else None,
+                str(r["detail_source"]) if r.get("detail_source") else None,
+            )
+            for r in rows
+            if r.get("case_id")
+        }
+
 
 class SqliteClient:
     def __init__(self, db_path: Path) -> None:
@@ -949,6 +1253,13 @@ class SqliteClient:
         row = self.conn.execute("SELECT COUNT(*) FROM cases WHERE status = 'vanished'").fetchone()
         return int(row[0]) if row else 0
 
+    def existing_detail_states(self) -> dict[str, tuple[str | None, str | None]]:
+        rows = self.conn.execute("SELECT case_id, story_sha1, detail_source FROM case_details").fetchall()
+        return {
+            str(row["case_id"]): (row["story_sha1"], row["detail_source"])
+            for row in rows
+        }
+
     def close(self) -> None:
         self.conn.close()
 
@@ -957,6 +1268,7 @@ def crawl_live_records(
     prev_active: int,
     bootstrap: bool = False,
     fetcher=fetch_retry,
+    collect_details: dict[str, tuple[dict[str, object], str]] | None = None,
 ) -> tuple[list[dict[str, object]], str, list[str]]:
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     urls, lastmod = load_sitemap_urls(fetcher=fetcher)
@@ -969,18 +1281,20 @@ def crawl_live_records(
     ephemeral_key = os.urandom(32)
     started = time.time()
 
-    def fetch_and_parse(u: str) -> tuple[str, dict[str, object] | None, str | None, str]:
+    def fetch_and_parse(
+        u: str,
+    ) -> tuple[str, dict[str, object] | None, dict[str, object] | None, str | None, str, str]:
         slug = u.rstrip("/").split("/")[-1]
         if time.time() - started > WALL_BUDGET_S:
-            return slug, None, None, "budget_exhausted"
+            return slug, None, None, None, "", "budget_exhausted"
         try:
             final_url, html_body = fetcher(u)
             if final_url.rstrip("/") != u.rstrip("/"):
-                return slug, None, None, "redirected"
+                return slug, None, None, None, "", "redirected"
             ok, why = page_is_plausible(html_body)
             if not ok:
-                return slug, None, None, why
-            rec, acct_hmac = parse_case_html(
+                return slug, None, None, None, "", why
+            rec, detail, acct_hmac, scrubbed_story = parse_case_html_full(
                 html_body,
                 u,
                 lastmod.get(u, ""),
@@ -988,19 +1302,21 @@ def crawl_live_records(
                 ephemeral_key,
             )
             time.sleep(0.25)
-            return slug, rec, acct_hmac, "ok"
+            return slug, rec, detail, acct_hmac, scrubbed_story, "ok"
         except Exception as exc:
-            return slug, None, None, type(exc).__name__
+            return slug, None, None, None, "", type(exc).__name__
 
     records: list[dict[str, object]] = []
     hmacs: list[str | None] = []
     problems: list[tuple[str, str]] = []
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        for slug, rec, acct_hmac, status in pool.map(fetch_and_parse, urls):
+        for slug, rec, detail, acct_hmac, scrubbed_story, status in pool.map(fetch_and_parse, urls):
             if status == "ok" and rec is not None:
                 records.append(rec)
                 hmacs.append(acct_hmac)
+                if collect_details is not None and detail is not None:
+                    collect_details[str(rec["id"])] = (detail, scrubbed_story)
             else:
                 problems.append((slug, status))
 
@@ -1039,12 +1355,94 @@ def crawl_live_records(
     return records, now_iso, failed_slugs
 
 
+def apply_ai_enrichment(
+    client: D1RestClient | SqliteClient,
+    records: list[dict[str, object]],
+    details_map: dict[str, tuple[dict[str, object], str]],
+    enricher: enrich_cloud.GeminiEnricher | None = None,
+    limit: int = 0,
+) -> int:
+    """Enrich new, non-AI, or story-changed active cases via Gemini Interactions API."""
+    runner = enricher or enrich_cloud.GeminiEnricher()
+    if not runner.available():
+        log("AI enrichment skipped: Gemini API configuration unavailable; using rule fallback.")
+        return 0
+
+    existing = client.existing_detail_states()
+    candidates: list[tuple[int, dict[str, object], dict[str, object], str]] = []
+    for rec in records:
+        if rec.get("status") != "active":
+            continue
+        cid = str(rec["id"])
+        pair = details_map.get(cid)
+        if not pair:
+            continue
+        detail, scrubbed_story = pair
+        if not scrubbed_story:
+            continue
+        sha1 = str(detail.get("story_sha1") or "") or None
+        prev = existing.get(cid)
+        if prev is not None and prev[1] == "ai" and prev[0] == sha1:
+            continue
+        ep_sort = int(rec["episode"]) if isinstance(rec.get("episode"), int) else -1
+        is_missing_ai = 1 if (prev is None or prev[1] != "ai") else 0
+        candidates.append((is_missing_ai * 100000 + ep_sort, rec, detail, scrubbed_story))
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    if limit > 0:
+        candidates = candidates[:limit]
+
+    enriched_count = 0
+    for _, rec, detail, scrubbed_story in candidates:
+        res = runner.enrich_case(
+            name=str(rec.get("name") or ""),
+            episode=rec.get("episode") if isinstance(rec.get("episode"), int) else None,
+            published_date=str(rec.get("date")) if rec.get("date") else None,
+            story=scrubbed_story,
+            province_hint=str(rec.get("province")) if rec.get("province") else None,
+            group_hint=str(rec.get("group_name")) if rec.get("group_name") else None,
+            holder_relation_hint=str(detail.get("holder_relation")) if detail.get("holder_relation") else None,
+        )
+        if not res:
+            continue
+
+        if rec.get("age") is None and res.get("age") is not None:
+            rec["age"] = res["age"]
+        if rec.get("birth_year") is None and res.get("birth_year") is not None:
+            rec["birth_year"] = res["birth_year"]
+        if res.get("coarsened_address"):
+            rec["address"] = res["coarsened_address"]
+            detail["coarsened_address"] = res["coarsened_address"]
+        if res.get("parent_status"):
+            rec["parent_status"] = res["parent_status"]
+        if res.get("illness"):
+            rec["illness"] = res["illness"]
+        if res.get("need"):
+            rec["need"] = res["need"]
+        if res.get("need_detail"):
+            rec["need_detail"] = res["need_detail"]
+        rec["summary"] = res["summary"]
+        rec["priority"] = res["priority"]
+        rec["context_source"] = "ai"
+
+        detail["story_points"] = res["story_points"]
+        detail["priority_reason"] = res["priority_reason"]
+        if res.get("holder_relation"):
+            detail["holder_relation"] = res["holder_relation"]
+        detail["detail_source"] = "ai"
+        enriched_count += 1
+
+    log(f"AI enrichment finished: enriched={enriched_count}/{len(candidates)}")
+    return enriched_count
+
+
 def sync_records(
     client: D1RestClient | SqliteClient,
     records: list[dict[str, object]],
     as_of_iso: str,
     mark_missing_vanished: bool,
     seen_failed_slugs: list[str] | None = None,
+    details: list[dict[str, object]] | None = None,
 ) -> dict[str, int]:
     run_id = as_of_iso + "-" + os.urandom(4).hex()
     updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
@@ -1052,6 +1450,11 @@ def sync_records(
 
     for i in range(0, len(statements), D1_BATCH_SIZE):
         client.execute_batch(statements[i : i + D1_BATCH_SIZE])
+
+    if details:
+        detail_stmts = [build_detail_upsert_statement(d, run_id, updated_at) for d in details]
+        for i in range(0, len(detail_stmts), D1_BATCH_SIZE):
+            client.execute_batch(detail_stmts[i : i + D1_BATCH_SIZE])
 
     if seen_failed_slugs:
         keep_stmts = [
@@ -1081,7 +1484,7 @@ def sync_records(
         "sql": UPSERT_META_SQL,
         "params": _assert_d1_params([as_of_iso, version, str(active_total), str(vanished_total), updated_at]),
     }])
-    return {"upserted": len(records), "active": active_total, "vanished": vanished_total}
+    return {"upserted": len(records), "details_upserted": len(details or []), "active": active_total, "vanished": vanished_total}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1091,6 +1494,8 @@ def main(argv: list[str] | None = None) -> int:
     target.add_argument("--sqlite", type=Path, help="Write to a local SQLite database file")
     parser.add_argument("--from-state", type=Path, help="One-time seed from local state.json (no crawl)")
     parser.add_argument("--bootstrap", action="store_true", help="Allow initial empty-DB crawl")
+    parser.add_argument("--enrich-ai", action="store_true", help="Run Gemini AI enrichment for new/changed/non-AI cases")
+    parser.add_argument("--enrich-limit", type=int, default=0, help="Max AI enrichments per run (0 = no limit)")
     args = parser.parse_args(argv)
 
     if args.d1:
@@ -1104,26 +1509,40 @@ def main(argv: list[str] | None = None) -> int:
         client = SqliteClient(args.sqlite)
 
     try:
+        details_map: dict[str, tuple[dict[str, object], str]] = {}
         if args.from_state:
-            records, as_of = records_from_state(args.from_state)
-            summary = sync_records(client, records, as_of, mark_missing_vanished=False)
+            records, as_of = records_from_state(args.from_state, collect_details=details_map)
+            if args.enrich_ai:
+                apply_ai_enrichment(client, records, details_map, limit=max(0, args.enrich_limit))
+            details_list = [pair[0] for pair in details_map.values()]
+            summary = sync_records(client, records, as_of, mark_missing_vanished=False, details=details_list)
             log(
                 f"seeded from state: upserted={summary['upserted']} "
+                f"details={summary['details_upserted']} "
                 f"active={summary['active']} vanished={summary['vanished']}"
             )
             return 0
 
         prev_active = client.active_count()
-        records, as_of, failed_slugs = crawl_live_records(prev_active=prev_active, bootstrap=args.bootstrap)
+        records, as_of, failed_slugs = crawl_live_records(
+            prev_active=prev_active,
+            bootstrap=args.bootstrap,
+            collect_details=details_map,
+        )
+        if args.enrich_ai:
+            apply_ai_enrichment(client, records, details_map, limit=max(0, args.enrich_limit))
+        details_list = [pair[0] for pair in details_map.values()]
         summary = sync_records(
             client,
             records,
             as_of,
             mark_missing_vanished=True,
             seen_failed_slugs=failed_slugs,
+            details=details_list,
         )
         log(
             f"crawl sync ok: upserted={summary['upserted']} "
+            f"details={summary['details_upserted']} "
             f"active={summary['active']} vanished={summary['vanished']}"
         )
         return 0

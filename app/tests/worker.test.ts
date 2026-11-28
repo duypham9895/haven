@@ -102,7 +102,7 @@ function seedCases(db: LocalD1Database): void {
   db.rawDb
     .prepare(
       `INSERT INTO sync_meta (id, as_of, catalog_version, active_count, vanished_count, updated_at)
-       VALUES (1, '2026-11-28T02:40:00Z', 'v1', 2, 1, '2026-11-28T02:40:00Z')`,
+       VALUES (1, '2026-11-28T02:40:00Z', 'v1', 3, 1, '2026-11-28T02:40:00Z')`,
     )
     .run();
 
@@ -132,6 +132,34 @@ function seedCases(db: LocalD1Database): void {
     1, "trung_stk", "Bé An (tập 10)", 1,
     "vanished", 1, "https://maiamgiadinhviet.vn/hoancanh/cu-hoa/", "2026-11-20T02:40:00Z", "2023-05-01",
   );
+  insert.run(
+    "104", "be-dung", "Bé Dung", 10, "2026-10-01", "Đồng Tháp", "Nghèo khó",
+    11, null, "xã Mỹ An", "Còn cả cha mẹ", null, "Học phí", null, "Em Dung học lớp 6, cùng Tập 10.", 3,
+    1, null, null, 1,
+    "active", 0, "https://maiamgiadinhviet.vn/hoancanh/be-dung/", "2026-11-28T02:40:00Z", "2026-10-01",
+  );
+
+  db.rawDb
+    .prepare(
+      `INSERT INTO case_details (
+         case_id, story_sha1, story_points_json, priority_reason, holder_relation,
+         coarsened_address, episode_cast, episode_url, youtube_id, image_url,
+         detail_source, last_seen_run, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'run-1', '2026-11-28T02:40:00Z')`,
+    )
+    .run(
+      "101",
+      "sha1-101",
+      JSON.stringify(["Điểm 1: Gia đình khó khăn.", "Điểm 2: Mẹ bệnh tim nặng."]),
+      "Hoàn cảnh đơn thân mang bệnh nặng, cần hỗ trợ học phí gấp.",
+      "Mẹ",
+      "Xã Mỹ An, Đồng Tháp",
+      "MC Quyền Linh cùng nghệ sĩ khách mời đồng hành.",
+      "https://maiamgiadinhviet.vn/tap/tap-10/",
+      "HM0Xid50D38",
+      "https://maiamgiadinhviet.vn/wp-content/uploads/2026/10/be-an-1200x800.jpg",
+      "ai",
+    );
 }
 
 function fakeAssets(): Fetcher {
@@ -184,7 +212,7 @@ describe("Public read-only catalog Worker API and privacy schema boundaries", ()
     const payload = (await res.json()) as { mode: string; version: string; cases: Array<Record<string, unknown>> };
     expect(payload.mode).toBe("public");
     expect(payload.version).toBe("v1");
-    expect(payload.cases).toHaveLength(3);
+    expect(payload.cases).toHaveLength(4);
     expect(payload.cases[0]).not.toHaveProperty("slug");
     expect(payload.cases[0]).not.toHaveProperty("context_source");
     expect(payload.cases[0]).not.toHaveProperty("last_seen_run");
@@ -244,11 +272,57 @@ describe("Public read-only catalog Worker API and privacy schema boundaries", ()
     }
   });
 
+  it("serves public GET/HEAD /api/cases/:id with case_details, ETag, 304, 400, and 404", async () => {
+    const res = await handleRequest(new Request("https://app.example/api/cases/101"), env);
+    expect(res.status).toBe(200);
+    const etag = res.headers.get("ETag");
+    expect(etag).toMatch(/^W\/"[0-9a-f]{16}"$/);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, stale-while-revalidate=600");
+
+    const detail = (await res.json()) as Record<string, unknown>;
+    expect(detail).toMatchObject({
+      caseId: "101",
+      storyPoints: ["Điểm 1: Gia đình khó khăn.", "Điểm 2: Mẹ bệnh tim nặng."],
+      priorityReason: "Hoàn cảnh đơn thân mang bệnh nặng, cần hỗ trợ học phí gấp.",
+      holderRelation: "Mẹ",
+      coarsenedAddress: "Xã Mỹ An, Đồng Tháp",
+      youtubeId: "HM0Xid50D38",
+      imageUrl: "https://maiamgiadinhviet.vn/wp-content/uploads/2026/10/be-an-1200x800.jpg",
+      detailSource: "ai",
+    });
+    expect(detail.sameEpisodeCases).toEqual([
+      { id: "104", name: "Bé Dung", group: "Nghèo khó", province: "Đồng Tháp", need: "Học phí" },
+    ]);
+
+    const notModified = await handleRequest(
+      new Request("https://app.example/api/cases/101", { headers: { "If-None-Match": etag! } }),
+      env,
+    );
+    expect(notModified.status).toBe(304);
+    expect(await notModified.text()).toBe("");
+
+    const headRes = await handleRequest(
+      new Request("https://app.example/api/cases/101", { method: "HEAD" }),
+      env,
+    );
+    expect(headRes.status).toBe(200);
+    expect(await headRes.text()).toBe("");
+
+    for (const bad of ["/api/cases/", "/api/cases/bad!id", "/api/cases/a/b"]) {
+      const badRes = await handleRequest(new Request(`https://app.example${bad}`), env);
+      expect(badRes.status, bad).toBe(400);
+    }
+    const missingRes = await handleRequest(new Request("https://app.example/api/cases/99999"), env);
+    expect(missingRes.status).toBe(404);
+  });
+
   it("serves public static HTML with strict CSP, Permissions-Policy, and no-cache", async () => {
     const htmlRes = await handleRequest(new Request("https://app.example/"), env);
     expect(htmlRes.status).toBe(200);
     expect(htmlRes.headers.get("Cache-Control")).toBe("no-cache");
-    expect(htmlRes.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
+    const csp = htmlRes.headers.get("Content-Security-Policy") || "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("img-src 'self' data: https://maiamgiadinhviet.vn");
     expect(htmlRes.headers.get("Permissions-Policy")).toContain("camera=()");
     expect(htmlRes.headers.get("Referrer-Policy")).toBe("no-referrer");
   });

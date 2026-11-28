@@ -329,6 +329,24 @@
     return `<p class="cc-alert" role="note">${esc(notes.join(' '))}</p>`;
   }
 
+  function safeHeroImageUrl(raw) {
+    if (!raw) return '';
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== 'https:' || u.hostname !== 'maiamgiadinhviet.vn' || u.username || u.password || u.port) return '';
+      if (/TRUY-CAP-HOA-SEN-HOME|thumb-magdv/i.test(u.pathname)) return '';
+      return u.toString();
+    } catch { return ''; }
+  }
+
+  function safeEpisodeUrl(raw) {
+    if (!raw) return '';
+    try {
+      const u = new URL(raw);
+      return u.protocol === 'https:' && u.hostname === 'maiamgiadinhviet.vn' && !u.username && !u.password && !u.port ? u.toString() : '';
+    } catch { return ''; }
+  }
+
   function detail(id) {
     const record = UI.cases.find(c => c.id === id);
     const origin = window.history.state?.origin;
@@ -336,28 +354,49 @@
     const back = '<button type="button" class="cc-back" data-cc-back><span aria-hidden="true">←</span> ' + backLabel + '</button>';
     if (!record) return '<section class="cc-view" data-cc-screen>' + back + '<h1>Chưa tìm thấy hồ sơ</h1></section>';
 
+    const detailData = UI.getCaseDetail(id);
     const gift = giftStats().get(id);
     const allCaseRows = Ledger.all().filter(r => r.caseId === id);
     const hasPersonalRows = allCaseRows.length > 0;
+    const showMetrics = Boolean(gift?.count);
+    const showGiftsSection = hasPersonalRows || Boolean(Ledger.problem());
+
     const link = officialUrl(record);
+    const ytId = detailData?.youtubeId && /^[A-Za-z0-9_-]{11}$/.test(detailData.youtubeId) ? detailData.youtubeId : '';
+    const ytUrl = ytId ? 'https://www.youtube.com/watch?v=' + encodeURIComponent(ytId) : '';
+    const heroImg = safeHeroImageUrl(detailData?.imageUrl);
+    const episodeLink = safeEpisodeUrl(detailData?.episodeUrl);
+    const rawPoints = Array.isArray(detailData?.storyPoints) ? detailData.storyPoints.filter(p => typeof p === 'string' && p.trim()) : [];
+    const summaryLower = String(record.summary || '').toLowerCase();
+    const dedupedPoints = summaryLower
+      ? rawPoints.filter(p => !summaryLower.includes(p.trim().slice(0, 50).toLowerCase()))
+      : rawPoints;
+    const storyPoints = dedupedPoints.length >= 2 ? dedupedPoints : rawPoints;
+
     const ageLabel = record.age ? record.age + ' tuổi' + (record.birthYear ? ' (sinh ' + record.birthYear + ')' : '') : (record.birthYear ? 'Sinh năm ' + record.birthYear : '');
-    const locationStr = [record.address, record.province].filter(Boolean).join(', ') || 'Chưa rõ';
+    const areaBase = detailData?.coarsenedAddress || record.address || '';
+    const areaParts = [];
+    if (areaBase) areaParts.push(areaBase);
+    if (record.province && !areaBase.toLowerCase().includes(record.province.toLowerCase())) areaParts.push(record.province);
+    const locationStr = areaParts.join(', ') || 'Chưa rõ';
     const needStr = record.need ? (record.needDetail && record.needDetail !== record.need ? record.need + ' (' + record.needDetail + ')' : record.need) : (record.needDetail || 'Chưa rõ');
     const stkStr = record.hasBankInfo
       ? (record.accountCount > 1 ? 'Có ' + record.accountCount + ' tài khoản trên bài gốc' : 'Có STK trên bài gốc')
       : 'Chưa có STK trên bài gốc';
-    const prioStr = record.priority != null ? 'Mức ' + record.priority + ' / 5' : 'Chưa chấm';
+    const prioBase = record.priority != null ? 'Mức ' + record.priority + ' / 5' : 'Chưa chấm';
+    const prioHtml = esc(prioBase) + (detailData?.priorityReason ? '<span class="cc-prio-reason">' + esc(detailData.priorityReason) + '</span>' : '');
 
     const facts = [
-      ['Mức độ ưu tiên', prioStr],
-      ['Tình trạng cha mẹ', record.parentStatus || 'Chưa rõ'],
-      ['Nhu cầu cấp thiết', needStr],
-      ['Nhóm hoàn cảnh', record.group || 'Chưa rõ'],
-      ['Địa phương', locationStr],
-      ['Thông tin STK nguồn', stkStr + ' · KT ' + verifiedLabel(record.verified)],
-    ].map(([k, v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('');
+      ['Mức độ ưu tiên', prioHtml, true],
+      ['Tình trạng cha mẹ', record.parentStatus || 'Chưa rõ', false],
+      ['Nhu cầu cấp thiết', needStr, false],
+      ['Nhóm hoàn cảnh', record.group || 'Chưa rõ', false],
+      ['Địa phương', locationStr, false],
+      ['Người nhận hỗ trợ', detailData?.holderRelation || 'Chưa rõ', false],
+      ['Thông tin STK nguồn', stkStr + ' · KT ' + verifiedLabel(record.verified), false],
+    ].map(([k, v, raw]) => '<div><dt>' + esc(k) + '</dt><dd>' + (raw ? v : esc(v)) + '</dd></div>').join('');
 
-    const metricsHtml = hasPersonalRows
+    const metricsHtml = showMetrics
       ? `<div class="cc-detail-metrics">
           <div><span>Bạn đã ghi (máy này)</span><strong>${Ledger.problem() ? 'Chưa rõ' : esc(UI.money(gift?.amount || 0))}</strong></div>
           <div><span>Số lượt góp</span><strong>${Ledger.problem() ? 'Chưa rõ' : (gift?.count || 0)}</strong></div>
@@ -365,11 +404,37 @@
         </div>`
       : '';
 
-    const historyContent = Ledger.problem() || hasPersonalRows
-      ? Ledger.history(id)
-      : '<p class="lg-empty">Bạn chưa ghi khoản nào cho hồ sơ này trên trình duyệt này. Mọi khoản ghi tại đây chỉ lưu cục bộ trên máy bạn, người khác không xem được.</p>';
+    const hasHeroBox = Boolean(record.summary || storyPoints.length || record.illness || heroImg);
+    const pointsHtml = storyPoints.length
+      ? '<ul class="cc-points">' + storyPoints.map(pt => '<li>' + esc(pt) + '</li>').join('') + '</ul>'
+      : '';
+    const figureHtml = heroImg
+      ? `<figure class="cc-hero-figure">
+          <img src="${esc(heroImg)}" alt="${esc('Ảnh hoàn cảnh ' + record.name)}" width="1200" height="800" fetchpriority="high" decoding="async" referrerpolicy="no-referrer">
+          <figcaption>Ảnh từ bài gốc trên maiamgiadinhviet.vn</figcaption>
+        </figure>`
+      : '';
 
-    return `<section class="cc-view" data-cc-screen>
+    const sameCases = Array.isArray(detailData?.sameEpisodeCases) ? detailData.sameEpisodeCases : [];
+    const hasEpisodeBox = Boolean(detailData?.episodeCast || episodeLink || sameCases.length);
+    const sameCasesHtml = sameCases.length
+      ? `<div class="cc-related-wrap">
+          <p class="cc-related-label">Cùng ${esc(episodeLabel(record))}</p>
+          <ul class="cc-related-list">${sameCases.map(c => {
+            const sub = [c.province, c.need].filter(Boolean).join(' · ');
+            return `<li><button type="button" class="cc-related-btn" data-cc-open="${esc(c.id)}"><strong>${esc(c.name)}</strong>${sub ? ' <span>(' + esc(sub) + ')</span>' : ''}</button></li>`;
+          }).join('')}</ul>
+        </div>`
+      : '';
+
+    const giftsSectionHtml = showGiftsSection
+      ? `<section class="panel cc-gifts">
+          <h2>Ghi nhận cá nhân (chỉ lưu trên thiết bị này)</h2>
+          ${Ledger.problem() || hasPersonalRows ? Ledger.history(id) : ''}
+        </section>`
+      : '';
+
+    return `<section class="cc-view" data-cc-screen data-cc-detail-id="${esc(id)}">
       ${back}
       <header class="cc-detail-head">
         <div>
@@ -378,14 +443,19 @@
         </div>
         <div class="cc-detail-actions">
           ${link ? '<a class="btn ' + (hasPersonalRows ? 'btn-quiet' : 'btn-primary') + '" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">Mở bài gốc ↗</a>' : ''}
+          ${ytUrl ? '<a class="btn btn-quiet" href="' + esc(ytUrl) + '" target="_blank" rel="noopener noreferrer">' + UI.icon('video', 16) + ' Xem phát sóng ↗</a>' : ''}
           <button type="button" class="btn ${hasPersonalRows ? 'btn-primary' : 'btn-quiet'}" data-cc-gift="${esc(id)}">Ghi sổ riêng</button>
         </div>
       </header>
       ${detailAlert(record)}
-      ${(record.summary || record.illness) ? `<section class="panel cc-summary-box">
-        <h2>Tóm tắt hoàn cảnh</h2>
-        ${record.summary ? '<p class="cc-summary-text">' + esc(record.summary) + '</p>' : ''}
-        ${record.illness ? '<p class="cc-illness-line"><strong>Bệnh tật / sức khỏe:</strong> ' + esc(record.illness) + '</p>' : ''}
+      ${hasHeroBox ? `<section class="panel cc-summary-box cc-story-hero ${heroImg ? 'has-media' : ''}">
+        <div class="cc-story-copy">
+          <h2>Tóm tắt hoàn cảnh</h2>
+          ${record.summary ? '<p class="cc-summary-text">' + esc(record.summary) + '</p>' : ''}
+          ${pointsHtml}
+          ${record.illness ? '<p class="cc-illness-line"><strong>Bệnh tật / sức khỏe:</strong> ' + esc(record.illness) + '</p>' : ''}
+        </div>
+        ${figureHtml}
       </section>` : ''}
       ${metricsHtml}
       <section class="panel cc-info">
@@ -396,17 +466,49 @@
         <dl>${facts}</dl>
         <p class="cc-provenance">Nhãn nhu cầu, mức độ ưu tiên và tóm tắt được phân loại tự động từ bài viết; số tài khoản ngân hàng không lưu trên hệ thống, hãy luôn mở bài gốc để đối chiếu trước khi chuyển tiền.</p>
       </section>
-      <section class="panel cc-gifts">
-        <h2>Ghi nhận cá nhân (chỉ lưu trên thiết bị này)</h2>
-        ${historyContent}
-      </section>
+      ${hasEpisodeBox ? `<section class="panel cc-episode-box">
+        <div class="cc-section-title">
+          <h2>Thông tin tập phát sóng</h2>
+          ${episodeLink ? '<a class="cc-link" href="' + esc(episodeLink) + '" target="_blank" rel="noopener noreferrer">Lưu trữ tập trên nguồn ↗</a>' : ''}
+        </div>
+        ${detailData?.episodeCast ? '<p class="cc-episode-cast">' + esc(detailData.episodeCast) + '</p>' : ''}
+        ${sameCasesHtml}
+      </section>` : ''}
+      ${giftsSectionHtml}
     </section>`;
+  }
+
+  function wireHeroImageFallback(screen) {
+    const img = screen.querySelector('.cc-hero-figure img');
+    if (!img || img.dataset.wired) return;
+    img.dataset.wired = '1';
+    const hideHero = () => {
+      const fig = img.closest('.cc-hero-figure');
+      const hero = img.closest('.cc-story-hero');
+      fig?.remove();
+      hero?.classList.remove('has-media');
+    };
+    if (img.complete && img.naturalWidth === 0) {
+      hideHero();
+      return;
+    }
+    img.addEventListener('error', hideHero, { once: true });
   }
 
   function bind(root = document) {
     const screen = root.matches?.('[data-cc-screen]') ? root : root.querySelector('[data-cc-screen]');
     if (!screen || screen.dataset.bound) return;
     screen.dataset.bound = '1';
+    wireHeroImageFallback(screen);
+    const detailId = screen.dataset.ccDetailId;
+    if (detailId && !UI.getCaseDetail(detailId)) {
+      UI.ensureCaseDetail(detailId).then(() => {
+        const currentScreen = document.querySelector('[data-cc-screen][data-cc-detail-id]');
+        if (!currentScreen || currentScreen.dataset.ccDetailId !== detailId) return;
+        if (document.querySelector('dialog[open]')) return;
+        UI.render();
+      }).catch(() => {});
+    }
     const results = screen.querySelector('[data-cc-results]');
     const refreshResults = () => { if (results) results.innerHTML = resultMarkup(); };
     screen.querySelector('[data-cc-query]')?.addEventListener('input', event => {
