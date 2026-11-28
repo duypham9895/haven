@@ -1,0 +1,51 @@
+name: Sync Catalog to Cloudflare D1
+
+on:
+  schedule:
+    # 09:40 Asia/Ho_Chi_Minh (UTC+7)
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: "Skip 98% sitemap floor check for initial empty DB"
+        required: false
+        type: boolean
+        default: false
+
+      enrich_limit:
+        description: "Max cases to enrich with Gemini AI per run (0 = unlimited)"
+        required: false
+        type: string
+        default: "40"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-catalog
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install scraper dependencies
+        run: python3 -m pip install -r scraper/requirements.txt
+      - name: Run catalog sync to D1
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          LIMIT="${{ inputs.enrich_limit || '40' }}"
+          if [ "${{ inputs.bootstrap }}" = "true" ]; then
+            python3 scraper/sync_catalog.py --d1 --bootstrap --enrich-ai --enrich-limit "$LIMIT"
+          else
+            python3 scraper/sync_catalog.py --d1 --enrich-ai --enrich-limit "$LIMIT"
+          fi
