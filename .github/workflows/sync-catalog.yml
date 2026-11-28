@@ -1,0 +1,41 @@
+name: Sync Catalog to Cloudflare D1
+
+on:
+  schedule:
+    # 09:40 Asia/Ho_Chi_Minh (UTC+7)
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: "Skip 98% sitemap floor check for initial empty DB"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-catalog
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run catalog sync to D1
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ "${{ inputs.bootstrap }}" = "true" ]; then
+            python3 scraper/sync_catalog.py --d1 --bootstrap
+          else
+            python3 scraper/sync_catalog.py --d1
+          fi

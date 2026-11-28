@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run prototype catalog tests
+        run: python3 -m unittest discover -s prototype -v
+      - name: Run cloud scraper tests
+        run: python3 -m unittest discover -s scraper -v
+
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.0"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci
+      - name: Typecheck Worker
+        working-directory: app
+        run: npm run typecheck
+      - name: Run Worker tests
+        working-directory: app
+        run: npm test
+      - name: Build Worker assets
+        working-directory: app
+        run: npm run build
