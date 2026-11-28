@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#173f34">
+  <title>Sổ đồng hành · Mái ấm gia đình Việt</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./cases.css">
+  <link rel="stylesheet" href="./ledger.css">
+  <script defer src="./demo.js"></script>
+  <script defer src="./ledger.js"></script>
+  <script defer src="./cases.js"></script>
+  <script defer src="./overview.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Đến nội dung chính</a>
+  <header class="mast"><div class="mast-inner">
+    <a class="brand" href="#overview" aria-label="Mái ấm gia đình Việt · Tổng quan">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 42 42" fill="none"><path d="M5 20 21 7l16 13M10 19v15h22V19" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M21 29s-6.6-3.8-6.6-7.5a3.6 3.6 0 0 1 6.6-1.8 3.6 3.6 0 0 1 6.6 1.8C27.6 25.2 21 29 21 29Z" fill="#f6c483"/></svg></span>
+      <span class="brand-type">Mái ấm<small>Gia đình Việt</small></span>
+    </a>
+    <nav id="nav" aria-label="Điều hướng chính"></nav>
+    <div class="mast-tools">
+      <button id="mode-open" class="mode-btn" aria-haspopup="dialog">Chọn nguồn dữ liệu</button>
+      <span class="avatar" aria-label="Sổ của Duy">D</span>
+    </div>
+  </div></header>
+  <main id="main" tabindex="-1" class="wrap"></main>
+  <footer class="site-foot wrap"><span>Mái ấm gia đình Việt · Sổ đồng hành</span><span id="foot-mode"></span></footer>
+  <dialog id="gift-dialog" aria-label="Ghi khoản đã góp"></dialog>
+  <dialog id="source-dialog" class="source-dialog" aria-labelledby="source-title">
+    <div class="dialog-pad"><div class="section-head"><h2 id="source-title">Nguồn dữ liệu</h2><button id="source-close" class="icon-btn" aria-label="Đóng">×</button></div>
+      <button class="source-choice" data-mode="demo"><strong>Dữ liệu mẫu</strong><span>Hồ sơ và khoản góp giả lập để thử các thao tác.</span></button>
+      <button class="source-choice" data-mode="local"><strong>Danh mục trên máy Duy</strong><span>Đọc bản đồng bộ trên máy qua máy chủ cục bộ. Sổ thử được lưu riêng trong trình duyệt.</span></button>
+      <p id="source-status" class="hint" role="status"></p>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <noscript>Vui lòng bật JavaScript để tra cứu và dùng sổ mẫu.</noscript>
+</body>
+</html>

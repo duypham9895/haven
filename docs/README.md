@@ -1,6 +1,6 @@
 # Mái Ấm Gia Đình Việt · Đề xuất website và sổ quyên góp
 
-**Bản trình Duy duyệt · 27/11/2026**
+**Phương án được Duy duyệt ngày 27/11/2026.** [Mở prototype, mockup và lý do chọn từng chỉ số](PROTOTYPE.md)
 
 Khi mở một hoàn cảnh, Duy cần thấy ngay mình đã góp mấy lần, tổng bao nhiêu và lần gần nhất là khi nào. Từ cùng màn hình đó, Duy có thể mở bài chính thức để đối chiếu rồi ghi lại một lần hỗ trợ. **Đề xuất dùng một website Google Apps Script dành riêng cho Duy, với hai tệp Google Sheets riêng tư**. Một tệp chứa danh mục hoàn cảnh do máy cập nhật. Tệp còn lại lưu từng khoản Duy ghi nhận.
 
@@ -74,4 +74,4 @@ Giả định cần duyệt là **một người dùng, truy cập trực tuyế
 | 3. Kiểm tra sổ bằng ví dụ giả ở trên | Hai hồ sơ trùng tên có tổng quyên góp riêng. Gửi lại khoản 300.000 ₫ bằng cùng mã vẫn ra tổng 650.000 ₫. Hủy khoản đó thì còn 350.000 ₫, 2 lượt, 2 hồ sơ. Lọc theo tháng và tra lịch sử của hồ sơ đã gỡ đều ra đúng. |
 | 4. Chuyển sang sử dụng cá nhân | Duy đối chiếu lịch sử nhập bù với chứng từ mình có. Thử khôi phục một bản sao riêng của sổ, đối chiếu số lượt và tổng VND, rồi mới kết nối website với sổ chính. |
 
-**Phạm vi chờ duyệt.** Website riêng tư, danh mục lấy từ quy trình hiện có và sổ ghi giao dịch thủ công bằng VND. Quyết định của Duy ở bước này là duyệt phương án Apps Script, hoặc chọn AppSheet nếu nhập ngoại tuyến quan trọng hơn khả năng tùy biến và review mã qua GitHub.
+**Phạm vi đề xuất ban đầu.** Website riêng tư, danh mục lấy từ quy trình hiện có và sổ ghi giao dịch thủ công bằng VND. Duy đã duyệt bước dựng mockup và prototype cho phương án Apps Script.

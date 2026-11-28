@@ -1,8 +1,29 @@
-# The project directory also holds live case records, cached pages and financial details.
-# During proposal review, track only the named documents.
+# The workspace also contains live case files, bank details and scraper state.
 /*
 !/.gitignore
 !/AGENTS.md
 !/docs/
 /docs/*
 !/docs/README.md
+!/docs/PROTOTYPE.md
+!/docs/mockups/
+/docs/mockups/*
+!/docs/mockups/desktop-*.png
+!/docs/mockups/mobile-*.png
+!/prototype/
+/prototype/*
+!/prototype/index.html
+!/prototype/app.js
+!/prototype/overview.js
+!/prototype/cases.js
+!/prototype/cases.css
+!/prototype/ledger.js
+!/prototype/ledger.css
+!/prototype/style.css
+!/prototype/demo.js
+!/prototype/serve.py
+!/prototype/test_catalog.py
+!/prototype/check_browser.py
+!/prototype/assets/
+/prototype/assets/*
+!/prototype/assets/landscape.webp
