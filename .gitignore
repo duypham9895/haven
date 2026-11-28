@@ -27,3 +27,8 @@
 !/prototype/assets/
 /prototype/assets/*
 !/prototype/assets/landscape.webp
+
+!/handoff/
+/handoff/*
+!/handoff/so-dong-hanh.html
+!/docs/mockups/evidence.json

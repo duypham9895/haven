@@ -1,0 +1,53 @@
+{
+  "contract": "Private single-donor local prototype; labels and VND usable on 390px and 1440px; year/region -> filtered cases -> gift -> updated totals.",
+  "targetViewports": [
+    "1440x900",
+    "390x844"
+  ],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Chrome keyboard skip link, native dialog Escape, labelled inputs, reduced-motion rule; visually checked visible focus and verified no horizontal overflow."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Four routed screens measured zero page overflow at 1440 and 390px. Also smoke-tested at 360px."
+  },
+  "contentStates": {
+    "loading": {
+      "status": "pass",
+      "evidence": "Intercepted local catalog request; source dialog displayed its loading status."
+    },
+    "empty": {
+      "status": "pass",
+      "evidence": "Fresh local-mode ledger showed 0 VND, zero recipients, and explicit empty history; unmatched catalog search showed recovery text."
+    },
+    "error": {
+      "status": "pass",
+      "evidence": "503 local source and corrupt localStorage produce distinct actionable messages; corruption blocks writes."
+    },
+    "partial": {
+      "status": "pass",
+      "evidence": "Chart drill-down for 3 unknown dates and 134 unknown provinces; tested matching result counts."
+    },
+    "success": {
+      "status": "pass",
+      "evidence": "Adding, repeating a request, explicitly confirming a duplicate and voiding a gift resulted in expected VND/counts."
+    },
+    "permission": {
+      "status": "not-applicable",
+      "reason": "No remote identity or Google deployment in this prototype; local server Host and source access boundary tested in the catalog tests."
+    }
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1440x900",
+      "artifact": "desktop-overview.png",
+      "observation": "Artwork and desktop nav present, four indicators and both charts distinguish count, money and aggregation period."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "mobile-overview.png",
+      "observation": "Stacked navigation and charts; two columns of indicators, prominent add action, no horizontal clipping."
+    }
+  ]
+}
