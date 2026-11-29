@@ -62,6 +62,22 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
         expect(page.get_by_role("heading", level=1)).to_have_text("Sổ đồng hành")
         expect(page.locator(".ov-cover")).to_be_visible()
         expect(page.locator(".cover-art")).to_be_visible()
+        expect(page.locator(".brand-mark svg")).to_be_visible()
+        brand_box = page.locator(".brand-mark svg").bounding_box()
+        assert brand_box is not None and brand_box["width"] >= 28 and brand_box["height"] >= 28, brand_box
+
+        brand_assets = page.evaluate(
+            """async () => {
+              const paths = ['/favicon.svg', '/favicon.ico', '/apple-touch-icon.png', '/site.webmanifest', '/logo.svg', '/og-card.png'];
+              return Promise.all(paths.map(async (p) => {
+                const r = await fetch(p);
+                const buf = await r.arrayBuffer();
+                return { path: p, status: r.status, size: buf.byteLength };
+              }));
+            }"""
+        )
+        for item in brand_assets:
+            assert item["status"] == 200 and item["size"] > 0, item
 
         catalog = page.evaluate("fetch('/api/catalog').then(r => r.json())")
         assert catalog["mode"] == "public", catalog["mode"]
