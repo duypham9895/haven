@@ -92,3 +92,4 @@ scraper/*.json
 /.github/workflows/*
 !/.github/workflows/ci.yml
 !/.github/workflows/sync-catalog.yml
+!/.github/workflows/deploy-worker.yml
