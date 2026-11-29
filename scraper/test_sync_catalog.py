@@ -671,6 +671,13 @@ class SyncCatalogTest(unittest.TestCase):
         e_both_fail = enrich_cloud.GeminiEnricher(client_fn=gem_429, openai_client_fn=oai_fail, min_interval_sec=0.0)
         self.assertIsNone(e_both_fail.enrich_case(**sample_kwargs))
 
+        # 6. run_smoke_test verifies all 3 paths cleanly with mocked providers
+        smoke_code = enrich_cloud.run_smoke_test(
+            gemini_enricher=enrich_cloud.GeminiEnricher(client_fn=gem_ok, openai_api_key="", min_interval_sec=0.0),
+            openai_enricher=enrich_cloud.GeminiEnricher(api_key="", openai_client_fn=oai_ok, min_interval_sec=0.0),
+        )
+        self.assertEqual(smoke_code, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

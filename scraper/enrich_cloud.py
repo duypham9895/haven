@@ -2,6 +2,7 @@
 """Cloud Gemini Interactions API enricher with OpenAI Responses API fallback (`store=False`)."""
 from __future__ import annotations
 
+import argparse
 import copy
 import json
 import os
@@ -10,7 +11,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import classify
 
@@ -433,3 +439,117 @@ class GeminiEnricher:
 
 
 CloudEnricher = GeminiEnricher
+
+_SMOKE_SAMPLE: dict[str, Any] = {
+    "name": "Em Linh Đan (mẫu kiểm thử)",
+    "episode": 214,
+    "published_date": "2026-11-27",
+    "province_hint": "Phú Thọ",
+    "group_hint": "Nghèo khó",
+    "holder_relation_hint": "Cha",
+    "story": (
+        "Em sinh năm 2014, đang học lớp 7 tại xã Cao Phong, tỉnh Phú Thọ, sống cùng bố bị dị tật tay chân "
+        "sau nhiều tai nạn và em nhỏ 5 tuổi; mẹ phải đi làm phụ hồ xa nhà. Bà nội gần 65 tuổi mang khối bướu lớn "
+        "trên mặt vẫn đi bán rau củ kiếm 20-30 nghìn đồng mỗi ngày. Bản thân em bị thoát vị bẹn chưa có tiền mổ, "
+        "nhà chưa có nhà tắm và nhà vệ sinh, em ước mơ học giỏi để sau này làm bác sĩ."
+    ),
+}
+
+
+def _assert_smoke_result(label: str, res: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(res, dict):
+        raise AssertionError(f"{label}: returned None")
+    points = res.get("story_points")
+    if not isinstance(points, list) or len(points) < 2:
+        raise AssertionError(f"{label}: expected >=2 story_points, got {points!r}")
+    prio = res.get("priority")
+    if not isinstance(prio, int) or not (1 <= prio <= 5):
+        raise AssertionError(f"{label}: invalid priority {prio!r}")
+    if not res.get("summary") or not res.get("priority_reason"):
+        raise AssertionError(f"{label}: missing summary or priority_reason")
+    if not res.get("coarsened_address"):
+        raise AssertionError(f"{label}: missing coarsened_address")
+    return res
+
+
+def run_smoke_test(
+    gemini_enricher: GeminiEnricher | None = None,
+    openai_enricher: GeminiEnricher | None = None,
+    fallback_enricher: GeminiEnricher | None = None,
+) -> int:
+    """Verify Gemini live, OpenAI live, and automatic 429 fallback on one sanitized case sample."""
+
+    def _raise_429(_prompt: str, _schema: dict[str, Any]) -> str:
+        raise _HttpStatusError(429)
+
+    gem = gemini_enricher or GeminiEnricher(openai_api_key="", min_interval_sec=0.0)
+    oai = openai_enricher or GeminiEnricher(api_key="", min_interval_sec=0.0)
+    fb = fallback_enricher or GeminiEnricher(
+        api_key="forced-429-test",
+        client_fn=_raise_429,
+        openai_api_key=oai.openai_api_key,
+        openai_model=oai.openai_model,
+        openai_client_fn=oai._openai_client_fn,
+        min_interval_sec=0.0,
+    )
+
+    checks = [
+        ("gemini_live", gem, gem.model),
+        ("openai_live", oai, oai.openai_model),
+        ("gemini_429_fallback_to_openai", fb, f"{fb.model}->{fb.openai_model}"),
+    ]
+
+    failures: list[str] = []
+    for label, runner, model_label in checks:
+        t0 = time.monotonic()
+        try:
+            if not runner.available():
+                raise AssertionError(f"{label}: provider not configured")
+            res = _assert_smoke_result(label, runner.enrich_case(**_SMOKE_SAMPLE))
+            ms = round((time.monotonic() - t0) * 1000)
+            print(
+                json.dumps(
+                    {
+                        "check": label,
+                        "status": "ok",
+                        "model": model_label,
+                        "elapsed_ms": ms,
+                        "result": res,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        except Exception as exc:
+            ms = round((time.monotonic() - t0) * 1000)
+            failures.append(f"{label}: {exc}")
+            print(
+                json.dumps(
+                    {
+                        "check": label,
+                        "status": "fail",
+                        "model": model_label,
+                        "elapsed_ms": ms,
+                        "error": str(exc),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+    return 0 if not failures else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Cloud AI enricher utilities")
+    parser.add_argument(
+        "--smoke-test",
+        action="store_true",
+        help="Verify live Gemini, OpenAI, and 429 fallback on one synthetic case without writing to D1",
+    )
+    args = parser.parse_args(argv)
+    if args.smoke_test:
+        return run_smoke_test()
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
