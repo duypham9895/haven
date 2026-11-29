@@ -6,8 +6,8 @@ Tài liệu này mô tả bản triển khai công khai của **Sổ đồng hà
 
 | Thành phần | Nơi chạy | Trách nhiệm |
 |---|---|---|
-| Giao diện tĩnh (`app/public/`) | Cloudflare Workers Static Assets (`runWorkerFirst: true`) | Phục vụ SPA tra cứu hoàn cảnh công khai, trang chi tiết hồ sơ (ảnh nguồn `maiamgiadinhviet.vn` không gửi referrer), bộ lọc và Sổ của tôi lưu hoàn toàn trong trình duyệt. |
-| API đọc danh mục (`app/src/`) | Cloudflare Worker (`maiam-so-dong-hanh`) | Phục vụ `GET`/`HEAD /api/catalog` và `GET`/`HEAD /api/cases/:id` kèm ETag, `304`, `400`, `404`; chặn mọi phương thức ghi (`405`). Không có API lưu hay đọc khoản quyên góp. |
+| Giao diện tĩnh (`app/public/`) | Cloudflare Workers Static Assets (`runWorkerFirst: true`) | Phục vụ SPA tra cứu hoàn cảnh công khai trên `https://haven.duypham.me` (`workersDev: false` để `IndexedDB` bám một origin duy nhất), trang chi tiết hồ sơ (ảnh nguồn `maiamgiadinhviet.vn` không gửi referrer), bộ lọc và Sổ của tôi lưu hoàn toàn trong trình duyệt. |
+| API đọc danh mục (`app/src/`) | Cloudflare Worker (`maiam-so-dong-hanh` tại `haven.duypham.me`) | Phục vụ `GET`/`HEAD /api/catalog` và `GET`/`HEAD /api/cases/:id` kèm ETag, `304`, `400`, `404`; chặn mọi phương thức ghi (`405`). Không có API lưu hay đọc khoản quyên góp. |
 | Cơ sở dữ liệu (`app/migrations/0001_initial.sql`, `0002_case_context_fields.sql`, `0003_case_details.sql`) | 1 DB Cloudflare D1 (`maiam-so-dong-hanh-db`) | Ba bảng công khai `sync_meta`, `cases` (danh mục, ngữ cảnh tổng quan an toàn) và `case_details` (các ý chính, lý do mức độ ưu tiên, vai trò người nhận hỗ trợ, địa bàn khái quát, MC/khách mời, link tập, YouTube ID, ảnh `og:image`). Không có bảng `donations`. |
 | Quét danh mục & làm giàu hằng ngày (`scraper/sync_catalog.py`, `scraper/enrich_cloud.py`) | GitHub Actions (`sync-catalog.yml`, `09:40` giờ Việt Nam) | Quét các sitemap `hoancanh`, chuẩn hóa và suy luận ngữ cảnh dự phòng qua `classify.py`, gọi Gemini Interactions API (`gemini-3.5-flash-lite`, `store=False`) cho hồ sơ mới/thiếu/đổi `story_sha1` và tự động dự phòng sang OpenAI Responses API (`gpt-4.1-mini`, `store=False`) nếu Gemini quá hạn mức hoặc lỗi, loại bỏ chuỗi STK/ngân hàng/SĐT trước khi cập nhật D1. |
 | Sổ quyên góp cá nhân (`app/public/ledger.js`) | Trình duyệt từng người dùng (`IndexedDB`) | Lưu khoản ghi riêng trên từng thiết bị, đồng bộ giữa các tab bằng `BroadcastChannel`, hỗ trợ Xuất JSON, Nhập JSON (gộp hoặc thay thế) và Xóa sổ cục bộ. |
@@ -35,9 +35,8 @@ npm test
 npm run dev -- --port 8788 --host 127.0.0.1
 ```
 
-## Trình tự chuyển sang hạ tầng thật (chờ Duy duyệt)
+## Hạ tầng đang chạy (`haven.duypham.me` · repo `duypham9895/haven`)
 
-1. Đẩy nhánh `feat/cloudflare-d1-app` và mở PR vào `main`.
-2. Tạo DB D1 `maiam-so-dong-hanh-db`, áp lần lượt `0001_initial.sql`, `0002_case_context_fields.sql` và `0003_case_details.sql` lên bản remote, rồi nạp danh mục ban đầu một lần từ `state.json`.
-3. Triển khai Worker `maiam-so-dong-hanh` công khai (`workers.dev`) và kiểm thử trên điện thoại thật.
-4. Cấu hình tham số D1 cho workflow `sync-catalog.yml` trên GitHub và chạy thử `workflow_dispatch`.
+1. Mã nguồn công khai tại `duypham9895/haven` (nhánh `main`, kiểm thử tự động qua GitHub Actions `ci.yml`).
+2. DB D1 `maiam-so-dong-hanh-db` áp sẵn `0001_initial.sql`, `0002_case_context_fields.sql`, `0003_case_details.sql` và được đồng bộ hằng ngày qua workflow `sync-catalog.yml`.
+3. Worker `maiam-so-dong-hanh` gắn custom domain `https://haven.duypham.me` (`workersDev: false` để Sổ cục bộ `IndexedDB` không bị tách giữa hai tên miền).

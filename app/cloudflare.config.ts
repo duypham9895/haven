@@ -11,6 +11,8 @@ export const workerConfig = defineWorker(() => ({
   compatibilityDate: "2026-11-28",
   compatibilityFlags: ["nodejs_compat"],
   entrypoint: "./src/index.ts",
+  domains: ["haven.duypham.me"],
+  workersDev: false,
   previewUrls: false,
   observability: {
     enabled: true,

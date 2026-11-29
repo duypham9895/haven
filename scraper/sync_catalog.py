@@ -34,8 +34,8 @@ import classify
 import enrich_cloud
 
 UA = (
-    "MaiAmGiaDinhVietCatalogSync/1.0 "
-    "(personal charity tracker; contact: duy.pham@ringkas.homes)"
+    "HavenCatalogSync/1.0 "
+    "(https://haven.duypham.me)"
 )
 SITEMAP_INDEX = "https://maiamgiadinhviet.vn/sitemap_index.xml"
 CASE_URL_RE = re.compile(
