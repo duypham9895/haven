@@ -1,17 +1,22 @@
 # -*- coding: utf-8 -*-
-"""Cloud Gemini Interactions API enricher for public charity case contexts."""
+"""Cloud Gemini Interactions API enricher with OpenAI Responses API fallback (`store=False`)."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
 import sys
 import time
+import urllib.error
+import urllib.request
 from typing import Any, Callable
 
 import classify
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
+OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 
 ENRICH_JSON_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -72,6 +77,22 @@ ENRICH_JSON_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+
+def _build_openai_strict_schema() -> dict[str, Any]:
+    props = copy.deepcopy(ENRICH_JSON_SCHEMA["properties"])
+    if isinstance(props.get("story_points"), dict):
+        props["story_points"].pop("minItems", None)
+        props["story_points"].pop("maxItems", None)
+    return {
+        "type": "object",
+        "properties": props,
+        "required": list(props.keys()),
+        "additionalProperties": False,
+    }
+
+
+_OPENAI_STRICT_SCHEMA: dict[str, Any] = _build_openai_strict_schema()
+
 SYSTEM_INSTRUCTION = (
     "Bạn là biên tập viên tóm tắt hồ sơ nhân đạo bằng tiếng Việt có dấu chuẩn xác. "
     "Từ văn bản hoàn cảnh đã lọc thông tin ngân hàng, hãy trích xuất JSON cấu trúc theo đúng schema.\n"
@@ -82,6 +103,12 @@ SYSTEM_INSTRUCTION = (
     "4. Đánh giá priority đủ dải 1-5: 5=bệnh nặng/đột biến nguy kịch/mồ côi không nơi nương tựa; 4=khó khăn nặng đa tầng; "
     "3=khó khăn trung bình nhưng có điểm tựa một phần; 2=nhu cầu học tập/sinh kế nhẹ hơn; 1=tạm ổn hơn mức chung."
 )
+
+
+class _HttpStatusError(RuntimeError):
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"HTTP_{status_code}")
+        self.status_code = status_code
 
 
 def _strip_json_fences(raw: str) -> str:
@@ -111,6 +138,31 @@ def _extract_interaction_text(interaction: object) -> str:
     return ""
 
 
+def _extract_openai_text(payload: object) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    direct = payload.get("output_text")
+    if isinstance(direct, str) and direct.strip():
+        return direct
+    outputs = payload.get("output")
+    if isinstance(outputs, list):
+        parts: list[str] = []
+        for item in outputs:
+            if not isinstance(item, dict):
+                continue
+            for block in item.get("content") or []:
+                if (
+                    isinstance(block, dict)
+                    and block.get("type") in ("output_text", "text")
+                    and isinstance(block.get("text"), str)
+                    and block["text"].strip()
+                ):
+                    parts.append(block["text"])
+        if parts:
+            return "\n".join(parts)
+    return ""
+
+
 def _parse_int_opt(val: object, low: int, high: int) -> int | None:
     if isinstance(val, bool) or val is None:
         return None
@@ -124,7 +176,7 @@ def _parse_int_opt(val: object, low: int, high: int) -> int | None:
 
 
 class GeminiEnricher:
-    """Stateless Gemini Interactions API wrapper (`store=False`) with strict output scrubbing."""
+    """Stateless Gemini primary -> OpenAI Responses fallback (`store=False`) with strict scrubbing."""
 
     def __init__(
         self,
@@ -132,33 +184,54 @@ class GeminiEnricher:
         model: str | None = None,
         client_fn: Callable[[str, dict[str, Any]], str] | None = None,
         min_interval_sec: float = 0.25,
+        openai_api_key: str | None = None,
+        openai_model: str | None = None,
+        openai_client_fn: Callable[[str, dict[str, Any]], str] | None = None,
     ) -> None:
         self.api_key = (api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")).strip()
         self.model = (model or os.environ.get("GEMINI_MODEL", "")).strip() or DEFAULT_MODEL
+        self.openai_api_key = (
+            openai_api_key
+            if openai_api_key is not None
+            else (os.environ.get("OPEN_AI_API") or os.environ.get("OPENAI_API_KEY") or "")
+        ).strip()
+        self.openai_model = (openai_model or os.environ.get("OPENAI_MODEL", "")).strip() or DEFAULT_OPENAI_MODEL
         self._client_fn = client_fn
+        self._openai_client_fn = openai_client_fn
         self._sdk_client: Any = None
         self.min_interval_sec = max(0.0, min_interval_sec)
         self._last_call = 0.0
+        self._gemini_disabled = False
+        self._openai_disabled = False
+
+    def has_gemini(self) -> bool:
+        return not self._gemini_disabled and (self._client_fn is not None or bool(self.api_key))
+
+    def has_openai(self) -> bool:
+        return not self._openai_disabled and (self._openai_client_fn is not None or bool(self.openai_api_key))
 
     def available(self) -> bool:
-        return self._client_fn is not None or bool(self.api_key)
+        return self.has_gemini() or self.has_openai()
+
+    def _pace(self) -> None:
+        elapsed = time.monotonic() - self._last_call
+        if self.min_interval_sec > 0 and elapsed < self.min_interval_sec:
+            time.sleep(self.min_interval_sec - elapsed)
+        self._last_call = time.monotonic()
 
     def _call_sdk(self, prompt_text: str, schema: dict[str, Any]) -> str:
         if self._client_fn is not None:
             return self._client_fn(prompt_text, schema)
         if not self.api_key:
             raise RuntimeError("Gemini API configuration is missing.")
-        from google import genai  # lazy import so rule-only sync works without SDK
+        from google import genai  # lazy import so rule-only or OpenAI-only sync works without SDK
 
         if self._sdk_client is None:
             self._sdk_client = genai.Client(api_key=self.api_key)
 
         last_err: Exception | None = None
         for attempt in range(3):
-            elapsed = time.monotonic() - self._last_call
-            if self.min_interval_sec > 0 and elapsed < self.min_interval_sec:
-                time.sleep(self.min_interval_sec - elapsed)
-            self._last_call = time.monotonic()
+            self._pace()
             try:
                 interaction = self._sdk_client.interactions.create(
                     model=self.model,
@@ -189,43 +262,69 @@ class GeminiEnricher:
         assert last_err is not None
         raise last_err
 
-    def enrich_case(
-        self,
-        *,
-        name: str,
-        episode: int | None,
-        published_date: str | None,
-        story: str,
-        province_hint: str | None = None,
-        group_hint: str | None = None,
-        holder_relation_hint: str | None = None,
-    ) -> dict[str, Any] | None:
-        """Analyze scrubbed case story and return validated structured fields, or None on invalid output."""
-        scrubbed_story = classify.scrub_text(story, max_len=8000)
-        if not scrubbed_story:
-            return None
+    def _call_openai(self, prompt_text: str, schema: dict[str, Any]) -> str:
+        if self._openai_client_fn is not None:
+            return self._openai_client_fn(prompt_text, schema)
+        if not self.openai_api_key:
+            raise RuntimeError("OpenAI API configuration is missing.")
 
-        meta_bits = [f"Tên nhân vật: {classify.scrub_text(name, max_len=100) or 'Không rõ'}"]
-        if episode is not None:
-            meta_bits.append(f"Tập phát sóng: {episode}")
-        if published_date:
-            meta_bits.append(f"Ngày đăng: {published_date}")
-        if province_hint:
-            meta_bits.append(f"Tỉnh/TP gợi ý: {province_hint}")
-        if group_hint:
-            meta_bits.append(f"Nhóm gợi ý: {group_hint}")
-        if holder_relation_hint:
-            meta_bits.append(f"Quan hệ người nhận (gợi ý): {holder_relation_hint}")
+        payload = json.dumps(
+            {
+                "model": self.openai_model,
+                "instructions": SYSTEM_INSTRUCTION,
+                "input": prompt_text,
+                "store": False,
+                "text": {
+                    "format": {
+                        "type": "json_schema",
+                        "name": "case_enrichment",
+                        "strict": True,
+                        "schema": schema,
+                    }
+                },
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
 
-        prompt = "\n".join(meta_bits) + "\n\nNội dung hoàn cảnh (đã lọc dữ liệu ngân hàng):\n" + scrubbed_story
+        last_err: Exception | None = None
+        for attempt in range(3):
+            self._pace()
+            req = urllib.request.Request(
+                OPENAI_RESPONSES_URL,
+                data=payload,
+                method="POST",
+                headers={
+                    "Authorization": f"Bearer {self.openai_api_key}",
+                    "Content-Type": "application/json",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=45) as resp:
+                    parsed = json.loads(resp.read().decode("utf-8"))
+                text = _extract_openai_text(parsed)
+                if not text:
+                    raise RuntimeError("Empty output from OpenAI Responses API")
+                return text
+            except urllib.error.HTTPError as exc:
+                if exc.code in (400, 401, 403, 404):
+                    raise _HttpStatusError(exc.code) from None
+                last_err = _HttpStatusError(exc.code)
+                if exc.code in (429, 500, 502, 503, 504) and attempt + 1 < 3:
+                    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                    wait = int(retry_after) if (retry_after and retry_after.isdigit()) else int(1.5 * (2**attempt))
+                    time.sleep(min(max(wait, 1), 15))
+                    continue
+                raise last_err from None
+            except Exception as exc:
+                last_err = exc
+                if attempt + 1 < 3:
+                    time.sleep(1.5 * (2**attempt))
+                    continue
+                raise
+        assert last_err is not None
+        raise last_err
 
-        try:
-            raw_out = self._call_sdk(prompt, ENRICH_JSON_SCHEMA)
-            parsed = json.loads(_strip_json_fences(raw_out))
-        except Exception as exc:
-            print(f"[enrich_cloud] warn: skip case ({type(exc).__name__})", file=sys.stderr)
-            return None
-
+    def _validate_and_scrub(self, parsed: object) -> dict[str, Any] | None:
         if not isinstance(parsed, dict):
             return None
 
@@ -265,3 +364,72 @@ class GeminiEnricher:
             "holder_relation": classify.normalize_holder_relation(parsed.get("holder_relation")),
             "detail_source": "ai",
         }
+
+    def _try_provider(self, provider: str, prompt: str) -> dict[str, Any] | None:
+        try:
+            raw_out = (
+                self._call_sdk(prompt, ENRICH_JSON_SCHEMA)
+                if provider == "gemini"
+                else self._call_openai(prompt, _OPENAI_STRICT_SCHEMA)
+            )
+        except Exception as exc:
+            code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+            label = f"{type(exc).__name__}:{code}" if code is not None else type(exc).__name__
+            print(f"[enrich_cloud] warn: {provider} failed ({label})", file=sys.stderr)
+            if provider == "gemini":
+                self._gemini_disabled = True
+            elif code in (401, 403, 429):
+                self._openai_disabled = True
+            return None
+
+        try:
+            parsed = json.loads(_strip_json_fences(raw_out))
+        except Exception as exc:
+            print(f"[enrich_cloud] warn: {provider} invalid json ({type(exc).__name__})", file=sys.stderr)
+            return None
+
+        result = self._validate_and_scrub(parsed)
+        if result is None:
+            print(f"[enrich_cloud] warn: {provider} schema mismatch", file=sys.stderr)
+        return result
+
+    def enrich_case(
+        self,
+        *,
+        name: str,
+        episode: int | None,
+        published_date: str | None,
+        story: str,
+        province_hint: str | None = None,
+        group_hint: str | None = None,
+        holder_relation_hint: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Try Gemini first and automatically fall back to OpenAI on failure/quota/invalid output."""
+        scrubbed_story = classify.scrub_text(story, max_len=8000)
+        if not scrubbed_story:
+            return None
+
+        meta_bits = [f"Tên nhân vật: {classify.scrub_text(name, max_len=100) or 'Không rõ'}"]
+        if episode is not None:
+            meta_bits.append(f"Tập phát sóng: {episode}")
+        if published_date:
+            meta_bits.append(f"Ngày đăng: {published_date}")
+        if province_hint:
+            meta_bits.append(f"Tỉnh/TP gợi ý: {province_hint}")
+        if group_hint:
+            meta_bits.append(f"Nhóm gợi ý: {group_hint}")
+        if holder_relation_hint:
+            meta_bits.append(f"Quan hệ người nhận (gợi ý): {holder_relation_hint}")
+
+        prompt = "\n".join(meta_bits) + "\n\nNội dung hoàn cảnh (đã lọc dữ liệu ngân hàng):\n" + scrubbed_story
+
+        if self.has_gemini():
+            res = self._try_provider("gemini", prompt)
+            if res is not None:
+                return res
+        if self.has_openai():
+            return self._try_provider("openai", prompt)
+        return None
+
+
+CloudEnricher = GeminiEnricher

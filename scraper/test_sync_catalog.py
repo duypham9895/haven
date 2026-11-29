@@ -566,6 +566,111 @@ class SyncCatalogTest(unittest.TestCase):
             finally:
                 client.close()
 
+    def test_openai_fallback_when_gemini_limited_or_unavailable(self) -> None:
+        # Strict OpenAI JSON schema requires all keys in required and no minItems/maxItems
+        strict_schema = enrich_cloud._OPENAI_STRICT_SCHEMA
+        self.assertEqual(set(strict_schema["required"]), set(strict_schema["properties"].keys()))
+        self.assertIs(strict_schema["additionalProperties"], False)
+        self.assertNotIn("minItems", strict_schema["properties"]["story_points"])
+        self.assertNotIn("maxItems", strict_schema["properties"]["story_points"])
+
+        sample_kwargs = {
+            "name": "Bé Test",
+            "episode": 215,
+            "published_date": "2026-11-29",
+            "story": "Em Test 11 tuổi sống tại xã Cao Phong, tỉnh Phú Thọ, gia đình rất khó khăn.",
+        }
+        valid_openai_json = json.dumps({
+            "age": 11,
+            "birth_year": 2015,
+            "coarsened_address": "Thôn Tân Lập, Xã Cao Phong, Tỉnh Phú Thọ",
+            "parent_status": "Còn cả cha mẹ",
+            "illness": "",
+            "need": "Học phí",
+            "need_detail": "",
+            "summary": "Em Test 11 tuổi cần hỗ trợ học phí tại Phú Thọ. STK 1122334455 Vietcombank.",
+            "story_points": [
+                "Gia đình thu nhập bấp bênh tại xã Cao Phong.",
+                "Em cần học phí để tiếp tục đến trường.",
+            ],
+            "priority": 4,
+            "priority_reason": "Nguy cơ gián đoạn việc học nếu thiếu hỗ trợ.",
+            "holder_relation": "Mẹ",
+        }, ensure_ascii=False)
+
+        # 1. Gemini succeeds -> OpenAI not called
+        gem_calls = 0
+        oai_calls = 0
+
+        def gem_ok(_p: str, _s: dict[str, object]) -> str:
+            nonlocal gem_calls
+            gem_calls += 1
+            return valid_openai_json
+
+        def oai_ok(_p: str, _s: dict[str, object]) -> str:
+            nonlocal oai_calls
+            oai_calls += 1
+            return valid_openai_json
+
+        e_primary = enrich_cloud.GeminiEnricher(client_fn=gem_ok, openai_client_fn=oai_ok, min_interval_sec=0.0)
+        res1 = e_primary.enrich_case(**sample_kwargs)
+        self.assertIsNotNone(res1)
+        self.assertEqual(gem_calls, 1)
+        self.assertEqual(oai_calls, 0)
+
+        # 2. Gemini hits 429 rate limit -> falls back to OpenAI on this case and circuit-breaks Gemini
+        gem_err_calls = 0
+        oai_fb_calls = 0
+
+        class QuotaErr(RuntimeError):
+            status_code = 429
+
+        def gem_429(_p: str, _s: dict[str, object]) -> str:
+            nonlocal gem_err_calls
+            gem_err_calls += 1
+            raise QuotaErr("Resource exhausted")
+
+        def oai_fb(_p: str, _s: dict[str, object]) -> str:
+            nonlocal oai_fb_calls
+            oai_fb_calls += 1
+            return valid_openai_json
+
+        e_fb = enrich_cloud.GeminiEnricher(client_fn=gem_429, openai_client_fn=oai_fb, min_interval_sec=0.0)
+        self.assertTrue(e_fb.available())
+        res2 = e_fb.enrich_case(**sample_kwargs)
+        self.assertIsNotNone(res2)
+        assert res2 is not None
+        self.assertEqual(res2["coarsened_address"], "Xã Cao Phong, Phú Thọ")
+        self.assertNotIn("1122334455", res2["summary"])
+        self.assertEqual(gem_err_calls, 1)
+        self.assertEqual(oai_fb_calls, 1)
+        # Subsequent case skips disabled Gemini cleanly and calls OpenAI directly
+        res3 = e_fb.enrich_case(**sample_kwargs)
+        self.assertIsNotNone(res3)
+        self.assertEqual(gem_err_calls, 1)
+        self.assertEqual(oai_fb_calls, 2)
+
+        # 3. Gemini returns invalid JSON on one case -> falls back to OpenAI for that case without disabling Gemini
+        def gem_bad_json(_p: str, _s: dict[str, object]) -> str:
+            return "{not valid json"
+
+        e_bad_json = enrich_cloud.GeminiEnricher(client_fn=gem_bad_json, openai_client_fn=oai_fb, min_interval_sec=0.0)
+        res4 = e_bad_json.enrich_case(**sample_kwargs)
+        self.assertIsNotNone(res4)
+        self.assertTrue(e_bad_json.has_gemini())
+
+        # 4. OpenAI-only mode without Gemini configured
+        e_oai_only = enrich_cloud.GeminiEnricher(api_key="", openai_client_fn=oai_ok, min_interval_sec=0.0)
+        self.assertTrue(e_oai_only.available())
+        self.assertIsNotNone(e_oai_only.enrich_case(**sample_kwargs))
+
+        # 5. Both fail -> cleanly returns None
+        def oai_fail(_p: str, _s: dict[str, object]) -> str:
+            raise RuntimeError("down")
+
+        e_both_fail = enrich_cloud.GeminiEnricher(client_fn=gem_429, openai_client_fn=oai_fail, min_interval_sec=0.0)
+        self.assertIsNone(e_both_fail.enrich_case(**sample_kwargs))
+
 
 if __name__ == "__main__":
     unittest.main()
