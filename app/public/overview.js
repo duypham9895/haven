@@ -44,7 +44,7 @@
       <span class="year-label">${esc(year)}</span></button>`).join('');
     return `<section class="panel ov-chart">
       <div class="chart-head">
-        <div><span class="overline">Theo thời gian</span><h2>Hồ sơ theo năm đăng</h2></div>
+        <div><h2>Hồ sơ theo năm đăng</h2><p class="overline">Theo thời gian</p></div>
         <span class="legend"><i></i> Số hồ sơ</span>
       </div>
       <div class="plot" role="group" aria-label="Chọn năm để mở danh sách">
@@ -77,7 +77,7 @@
 
     return `<section class="panel ov-chart ov-ranking">
       <div class="chart-head">
-        <div><span class="overline">${esc(meta.overline)}</span><h2>Phân bố hồ sơ</h2></div>
+        <div><h2>Phân bố hồ sơ</h2><p class="overline">${esc(meta.overline)}</p></div>
         <div class="switch" role="group" aria-label="Phân bố theo">
           <button type="button" data-rank="need" aria-pressed="${ranking === 'need'}">Nhu cầu</button>
           <button type="button" data-rank="parentStatus" aria-pressed="${ranking === 'parentStatus'}">Cha mẹ</button>
@@ -114,7 +114,7 @@
     }).join('');
     return `<section class="panel ov-card-pad">
       <div class="chart-head">
-        <div><span class="overline">Mới cập nhật</span><h2>Hoàn cảnh mới lên sóng</h2></div>
+        <div><h2>Hoàn cảnh mới lên sóng</h2><p class="overline">Mới cập nhật gần đây</p></div>
         <button type="button" class="text-link" data-open-list>Xem tất cả ${icon('arrow', 14)}</button>
       </div>
       <div class="recent-list">${items || '<p class="hint">Chưa có dữ liệu.</p>'}</div>
@@ -132,7 +132,7 @@
       { key: '5', label: 'Mức 5 · Đặc biệt gấp', cls: 'prio-seg-5', dot: '#954933', count: countsByPrio.get('5') || 0 },
       { key: '4', label: 'Mức 4 · Ưu tiên cao', cls: 'prio-seg-4', dot: '#b88a3b', count: countsByPrio.get('4') || 0 },
       { key: '1-3', label: 'Mức 1–3 · Trung bình', cls: 'prio-seg-3', dot: '#578069', count: (countsByPrio.get('3') || 0) + (countsByPrio.get('2') || 0) + (countsByPrio.get('1') || 0) },
-      { key: UNKNOWN, label: 'Chưa chấm điểm', cls: 'prio-seg-0', dot: '#d4d8cc', count: countsByPrio.get(UNKNOWN) || 0 },
+      { key: UNKNOWN, label: 'Chưa xếp mức', cls: 'prio-seg-0', dot: '#d4d8cc', count: countsByPrio.get(UNKNOWN) || 0 },
     ];
     const bar = segments
       .filter(s => s.count > 0)
@@ -144,12 +144,12 @@
     </button>`).join('');
     return `<section class="panel ov-chart">
       <div class="chart-head">
-        <div><span class="overline">Mức độ khẩn cấp</span><h2>Phân tầng ưu tiên</h2></div>
+        <div><h2>Mức độ ưu tiên</h2><p class="overline">Phân bổ theo mức độ khẩn cấp</p></div>
       </div>
       <div class="prio-bar" aria-hidden="true">${bar}</div>
       <div class="prio-list">${list}</div>
       <button type="button" class="chart-note" ${filterAttrs({ review: true })}>
-        ${icon('alert', 15)} <span>Cần đối chiếu nguồn <b>${fmt(reviewCount)} hồ sơ</b> (${fmt(noBankCount)} thiếu STK · ${fmt(dupBankCount)} trùng)</span> ${icon('right', 15)}
+        ${icon('alert', 15)} <span>Cần kiểm tra trên bài gốc <b>${fmt(reviewCount)} hồ sơ</b> (${fmt(noBankCount)} thiếu STK · ${fmt(dupBankCount)} trùng)</span> ${icon('right', 15)}
       </button>
     </section>`;
   }
@@ -185,34 +185,33 @@
       <div class="ov-cover">
         <div class="cover-art" aria-hidden="true"></div>
         <div class="cover-copy">
-          <span class="overline">Mái ấm gia đình Việt</span>
           <h1>Sổ đồng hành</h1>
-          <p>Danh mục tổng hợp từ maiamgiadinhviet.vn kèm bộ lọc và phân loại AI. Số tiền bạn góp chỉ lưu riêng trên trình duyệt của bạn.</p>
+          <p>Tra cứu hoàn cảnh từ maiamgiadinhviet.vn theo nhu cầu và mức độ gấp. Sổ quyên góp chỉ lưu riêng trên máy bạn.</p>
           <div class="cover-actions">
-            <a class="btn btn-primary" href="#cases">Tra danh mục hoàn cảnh ${icon('arrow', 16)}</a>
-            <button type="button" class="cover-link" data-lg-action="create">${icon('plus', 16)} Ghi sổ cá nhân</button>
+            <a class="btn btn-primary" href="#cases">Xem danh sách hoàn cảnh ${icon('arrow', 16)}</a>
+            <button type="button" class="cover-link" data-lg-action="create">${icon('plus', 16)} Ghi sổ riêng</button>
           </div>
         </div>
       </div>
 
       <div class="ov-section-head">
         <h2>Tổng quan</h2>
-        <span>${icon('clock', 15)} Đồng bộ · ${esc(stamp)} · ${fmt(episodes)} tập</span>
+        <span>${icon('clock', 15)} Cập nhật ${esc(stamp)} · ${fmt(episodes)} tập</span>
       </div>
 
       <details class="notice-bar panel">
         <summary>
           <span class="notice-title">
             ${icon('shield', 16)}
-            <span><strong>Minh bạch dữ liệu:</strong> Danh mục và ảnh tải từ maiamgiadinhviet.vn (tóm tắt hỗ trợ AI), không lưu STK ngân hàng, sổ quyên góp chỉ lưu cục bộ trên máy bạn.</span>
+            <span><strong>Minh bạch dữ liệu:</strong> Hồ sơ và ảnh lấy từ maiamgiadinhviet.vn, không lưu số tài khoản. Sổ quyên góp chỉ nằm trên máy bạn.</span>
           </span>
           ${icon('chevron', 16)}
         </summary>
         <div class="notice-body">
           <ul>
-            <li><strong>Tổng hợp, ảnh nguồn và phân loại AI:</strong> Tóm tắt, nhu cầu, tình trạng và mức độ ưu tiên được chuẩn hóa từ bài viết nguồn; ảnh hoàn cảnh trên trang chi tiết được tải trực tiếp từ maiamgiadinhviet.vn.</li>
-            <li><strong>Không lưu số tài khoản ngân hàng:</strong> Hệ thống không lưu STK hay tên chủ tài khoản. Hãy xem trực tiếp trên maiamgiadinhviet.vn trước khi chuyển khoản.</li>
-            <li><strong>Quyền riêng tư sổ quyên góp:</strong> Mọi khoản góp bạn tự ghi chỉ nằm trong bộ nhớ trình duyệt (IndexedDB) trên thiết bị này. Không ai khác biết bạn đã góp bao nhiêu và dữ liệu không tự đồng bộ giữa các máy.</li>
+            <li><strong>Tổng hợp và ảnh từ nguồn chính thức:</strong> Tóm tắt, nhu cầu, tình trạng gia đình và mức độ ưu tiên được chuẩn hóa tự động từ bài viết gốc; ảnh trang chi tiết tải trực tiếp từ maiamgiadinhviet.vn.</li>
+            <li><strong>Không lưu số tài khoản ngân hàng:</strong> Hệ thống không giữ STK hay tên chủ tài khoản. Bạn hãy mở bài gốc trên maiamgiadinhviet.vn để kiểm tra trước khi chuyển tiền.</li>
+            <li><strong>Sổ quyên góp riêng tư trên trình duyệt:</strong> Mọi khoản bạn tự ghi chỉ lưu trong bộ nhớ trình duyệt (IndexedDB) trên máy này, không gửi lên máy chủ và không tự đồng bộ sang máy khác.</li>
           </ul>
           <p><button type="button" class="text-link" data-ui-action="privacy">Xem giải thích đầy đủ ${icon('right', 14)}</button></p>
         </div>
@@ -222,10 +221,10 @@
       ${Ledger.problem() ? '<p class="stale" role="alert">' + esc(Ledger.problem()) + '</p>' : ''}
 
       <div class="ov-stats">
-        ${stat('people', 'pine', 'Hoàn cảnh', fmt(rows.length), 'hồ sơ đang mở', 'data-open-list', 'Mở danh mục hoạt động')}
+        ${stat('people', 'pine', 'Hoàn cảnh', fmt(rows.length), 'hồ sơ đang kêu gọi', 'data-open-list', 'Mở danh sách hoàn cảnh đang kêu gọi')}
         ${stat('film', 'ochre', 'Tập phát sóng', fmt(episodes), 'tập', 'data-open-episodes', 'Mở bộ lọc theo tập')}
-        ${stat('alert', 'clay', 'Ưu tiên mức 5', fmt(p5All.length), 'hồ sơ đặc biệt gấp', filterAttrs({ priority: '5' }), 'Xem các hồ sơ được đánh dấu mức 5')}
-        ${stat('layers', 'leaf', 'Cần đối chiếu', fmt(reviewRows.length), 'hồ sơ thiếu/trùng STK', filterAttrs({ review: true }), 'Xem hồ sơ cần đối chiếu trực tiếp trên bài gốc')}
+        ${stat('alert', 'clay', 'Ưu tiên mức 5', fmt(p5All.length), 'hồ sơ đặc biệt gấp', filterAttrs({ priority: '5' }), 'Xem các hồ sơ mức 5 đặc biệt gấp')}
+        ${stat('layers', 'leaf', 'Cần kiểm tra', fmt(reviewRows.length), 'thiếu hoặc trùng STK', filterAttrs({ review: true }), 'Xem hồ sơ cần đối chiếu trực tiếp trên bài gốc')}
       </div>
 
       <div class="ov-charts">
@@ -241,7 +240,7 @@
       <div class="ov-resume panel">
         <span class="resume-icon">${icon('book', 23)}</span>
         <div>
-          <h2>Sổ cá nhân trên thiết bị này</h2>
+          <h2>Sổ của tôi trên máy này</h2>
           <p>${resumeSummary}</p>
         </div>
         <a class="btn btn-quiet" href="#ledger">Mở sổ ${icon('arrow', 16)}</a>

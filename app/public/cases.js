@@ -174,7 +174,7 @@
     if (priority === 5) return '<span class="tag-urgent">Mức 5</span>';
     if (priority === 4) return '<span class="tag-warm">Mức 4</span>';
     if (priority != null) return '<span>Mức ' + esc(priority) + '</span>';
-    return '<span>Chưa chấm</span>';
+    return '<span>Chưa xếp mức</span>';
   }
 
   function resultMarkup() {
@@ -190,7 +190,7 @@
     const resetBtn = hasFilters() ? '<button class="cc-link" type="button" data-cc-reset>Xóa bộ lọc</button>' : '';
     const heading = `<div class="cc-result-title"><strong role="status">${viNumber(rows.length)} hồ sơ</strong>${resetBtn}</div>`;
     if (!rows.length) {
-      return heading + '<div class="cc-empty"><strong>Chưa tìm thấy hồ sơ</strong><p>Thử đổi từ khóa hoặc nới bộ lọc.</p></div>';
+      return heading + '<div class="cc-empty"><strong>Không có hồ sơ phù hợp</strong><p>Thử đổi từ khóa hoặc xóa bớt bộ lọc.</p></div>';
     }
 
     const body = rows.slice(offset, offset + PAGE_SIZE).map(record => {
@@ -262,34 +262,37 @@
       <header class="cc-head">
         <div>
           <h1>Hoàn cảnh</h1>
-          <p class="cc-head-sub">Tìm theo tên, tóm tắt, bệnh tật, địa phương hoặc lọc theo mức độ ưu tiên và nhu cầu.</p>
+          <p class="cc-head-sub">Tìm theo tên, bệnh tật, địa phương hoặc lọc nhanh theo nhu cầu và mức độ gấp.</p>
         </div>
       </header>
       <div class="panel cc-filters">
         <div class="cc-top-row">
           <label class="cc-search">
             <span>Tìm hồ sơ</span>
-            <input type="search" data-cc-query value="${esc(filters.q)}" placeholder="Tên, mã, tóm tắt, bệnh tật, tỉnh..." autocomplete="off">
+            <span class="cc-search-wrap">
+              ${UI.icon('search', 16)}
+              <input type="search" data-cc-query value="${esc(filters.q)}" placeholder="Tên, mã, tóm tắt, bệnh tật, tỉnh..." autocomplete="off">
+            </span>
           </label>
           ${select('sort', 'Sắp xếp', fixed('sort', sortOptions), '')}
         </div>
         <div class="cc-filter-row${personal ? '' : ' is-public'}">
-          ${select('priority', 'Mức ưu tiên', fixed('priority', { '5': 'Mức 5 · Đặc biệt gấp', '4': 'Mức 4 · Cao', '1-3': 'Mức 1–3 · Trung bình', [UNKNOWN]: 'Chưa chấm' }))}
+          ${select('priority', 'Mức ưu tiên', fixed('priority', { '5': 'Mức 5 · Đặc biệt gấp', '4': 'Mức 4 · Cao', '1-3': 'Mức 1–3 · Trung bình', [UNKNOWN]: 'Chưa xếp mức' }))}
           ${select('need', 'Nhu cầu', options('need', r => r.need))}
           ${select('parentStatus', 'Tình trạng cha mẹ', options('parentStatus', r => r.parentStatus))}
           ${personal ? select('given', 'Khoản góp (trên máy này)', fixed('given', { yes: 'Đã ghi nhận', no: 'Chưa ghi nhận' })) : ''}
         </div>
         <details class="cc-more"${advanced ? ' open' : ''}>
-          <summary>Thêm bộ lọc địa phương &amp; nguồn</summary>
+          <summary>Lọc thêm theo tỉnh, tập và trạng thái ${UI.icon('chevron', 15)}</summary>
           <div class="cc-filter-row cc-additional">
             ${select('province', 'Tỉnh / thành', options('province', r => r.province))}
             ${select('group', 'Nhóm hoàn cảnh', options('group', r => r.group))}
             ${select('episode', 'Tập', options('episode', r => r.episode))}
             ${select('year', 'Năm đăng', options('year', sourceYear, yearOrder))}
-            ${select('status', 'Trạng thái hồ sơ', fixed('status', { active: 'Đang hoạt động', vanished: 'Đã lưu trữ', all: 'Tất cả hồ sơ' }), '')}
+            ${select('status', 'Trạng thái hồ sơ', fixed('status', { active: 'Đang kêu gọi', vanished: 'Đã lưu trữ', all: 'Tất cả hồ sơ' }), '')}
             <div class="cc-checks">
-              <label class="cc-check"><input type="checkbox" data-cc-filter="hasBankOnly" ${filters.hasBankOnly ? 'checked' : ''}> Chỉ hồ sơ có STK</label>
-              <label class="cc-check"><input type="checkbox" data-cc-filter="review" ${filters.review ? 'checked' : ''}> Cần đối chiếu nguồn</label>
+              <label class="cc-check"><input type="checkbox" data-cc-filter="hasBankOnly" ${filters.hasBankOnly ? 'checked' : ''}> Chỉ hiện hồ sơ có số tài khoản</label>
+              <label class="cc-check"><input type="checkbox" data-cc-filter="review" ${filters.review ? 'checked' : ''}> Cần kiểm tra lại trên bài gốc</label>
             </div>
           </div>
         </details>
@@ -347,11 +350,20 @@
     } catch { return ''; }
   }
 
+  function renderStoryPoint(pt) {
+    const raw = String(pt || '').trim();
+    const match = raw.match(/^([^:]{2,36}):\s*(.+)$/);
+    if (match) {
+      return '<li><strong>' + esc(match[1]) + ':</strong> ' + esc(match[2]) + '</li>';
+    }
+    return '<li>' + esc(raw) + '</li>';
+  }
+
   function detail(id) {
     const record = UI.cases.find(c => c.id === id);
     const origin = window.history.state?.origin;
     const backLabel = origin === 'ledger' ? 'Sổ của tôi' : origin === 'overview' ? 'Tổng quan' : 'Danh sách hoàn cảnh';
-    const back = '<button type="button" class="cc-back" data-cc-back><span aria-hidden="true">←</span> ' + backLabel + '</button>';
+    const back = '<button type="button" class="cc-back" data-cc-back>' + UI.icon('arrowLeft', 15) + ' ' + backLabel + '</button>';
     if (!record) return '<section class="cc-view" data-cc-screen>' + back + '<h1>Chưa tìm thấy hồ sơ</h1></section>';
 
     const detailData = UI.getCaseDetail(id);
@@ -383,18 +395,20 @@
     const stkStr = record.hasBankInfo
       ? (record.accountCount > 1 ? 'Có ' + record.accountCount + ' tài khoản trên bài gốc' : 'Có STK trên bài gốc')
       : 'Chưa có STK trên bài gốc';
-    const prioBase = record.priority != null ? 'Mức ' + record.priority + ' / 5' : 'Chưa chấm';
-    const prioHtml = esc(prioBase) + (detailData?.priorityReason ? '<span class="cc-prio-reason">' + esc(detailData.priorityReason) + '</span>' : '');
+    const prioBase = record.priority != null ? 'Mức ' + record.priority + ' / 5' : 'Chưa xếp mức';
+    const prioClass = record.priority === 5 ? ' class="tag-urgent"' : record.priority === 4 ? ' class="tag-warm"' : '';
+    const prioHtml = '<span' + prioClass + '>' + esc(prioBase) + '</span>' +
+      (detailData?.priorityReason ? '<span class="cc-prio-reason">' + esc(detailData.priorityReason) + '</span>' : '');
 
     const facts = [
-      ['Mức độ ưu tiên', prioHtml, true],
-      ['Tình trạng cha mẹ', record.parentStatus || 'Chưa rõ', false],
-      ['Nhu cầu cấp thiết', needStr, false],
-      ['Nhóm hoàn cảnh', record.group || 'Chưa rõ', false],
-      ['Địa phương', locationStr, false],
-      ['Người nhận hỗ trợ', detailData?.holderRelation || 'Chưa rõ', false],
-      ['Thông tin STK nguồn', stkStr + ' · KT ' + verifiedLabel(record.verified), false],
-    ].map(([k, v, raw]) => '<div><dt>' + esc(k) + '</dt><dd>' + (raw ? v : esc(v)) + '</dd></div>').join('');
+      ['Mức độ ưu tiên', prioHtml, true, 'cc-fact-wide'],
+      ['Tình trạng cha mẹ', record.parentStatus || 'Chưa rõ', false, ''],
+      ['Nhu cầu cấp thiết', needStr, false, ''],
+      ['Nhóm hoàn cảnh', record.group || 'Chưa rõ', false, ''],
+      ['Địa phương', locationStr, false, ''],
+      ['Người nhận hỗ trợ', detailData?.holderRelation || 'Chưa rõ', false, ''],
+      ['Thông tin STK nguồn', stkStr + ' · Kiểm tra ' + verifiedLabel(record.verified), false, ''],
+    ].map(([k, v, raw, cls]) => '<div' + (cls ? ' class="' + cls + '"' : '') + '><dt>' + esc(k) + '</dt><dd>' + (raw ? v : esc(v)) + '</dd></div>').join('');
 
     const metricsHtml = showMetrics
       ? `<div class="cc-detail-metrics">
@@ -406,7 +420,7 @@
 
     const hasHeroBox = Boolean(record.summary || storyPoints.length || record.illness || heroImg);
     const pointsHtml = storyPoints.length
-      ? '<ul class="cc-points">' + storyPoints.map(pt => '<li>' + esc(pt) + '</li>').join('') + '</ul>'
+      ? '<ul class="cc-points">' + storyPoints.map(renderStoryPoint).join('') + '</ul>'
       : '';
     const figureHtml = heroImg
       ? `<figure class="cc-hero-figure">
@@ -422,14 +436,14 @@
           <p class="cc-related-label">Cùng ${esc(episodeLabel(record))}</p>
           <ul class="cc-related-list">${sameCases.map(c => {
             const sub = [c.province, c.need].filter(Boolean).join(' · ');
-            return `<li><button type="button" class="cc-related-btn" data-cc-open="${esc(c.id)}"><strong>${esc(c.name)}</strong>${sub ? ' <span>(' + esc(sub) + ')</span>' : ''}</button></li>`;
+            return `<li><button type="button" class="cc-related-btn" data-cc-open="${esc(c.id)}"><strong>${esc(c.name)}</strong>${sub ? '<span class="cc-related-sub">' + esc(sub) + '</span>' : ''}</button></li>`;
           }).join('')}</ul>
         </div>`
       : '';
 
     const giftsSectionHtml = showGiftsSection
       ? `<section class="panel cc-gifts">
-          <h2>Ghi nhận cá nhân (chỉ lưu trên thiết bị này)</h2>
+          <h2>Các khoản bạn đã ghi (lưu riêng trên máy này)</h2>
           ${Ledger.problem() || hasPersonalRows ? Ledger.history(id) : ''}
         </section>`
       : '';
@@ -437,14 +451,14 @@
     return `<section class="cc-view" data-cc-screen data-cc-detail-id="${esc(id)}">
       ${back}
       <header class="cc-detail-head">
-        <div>
-          <p class="cc-record-number">${esc(episodeLabel(record))} · Mã ${esc(id)} · Đăng ${esc(dateLabel(record.date))}${ageLabel ? ' · ' + esc(ageLabel) : ''}</p>
+        <div class="cc-detail-identity">
           <h1>${esc(record.name)}</h1>
+          <p class="cc-record-number">${esc(episodeLabel(record))} · Mã ${esc(id)} · Đăng ${esc(dateLabel(record.date))}${ageLabel ? ' · ' + esc(ageLabel) : ''}</p>
         </div>
         <div class="cc-detail-actions">
-          ${link ? '<a class="btn ' + (hasPersonalRows ? 'btn-quiet' : 'btn-primary') + '" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">Mở bài gốc ↗</a>' : ''}
-          ${ytUrl ? '<a class="btn btn-quiet" href="' + esc(ytUrl) + '" target="_blank" rel="noopener noreferrer">' + UI.icon('video', 16) + ' Xem phát sóng ↗</a>' : ''}
-          <button type="button" class="btn ${hasPersonalRows ? 'btn-primary' : 'btn-quiet'}" data-cc-gift="${esc(id)}">Ghi sổ riêng</button>
+          ${link ? '<a class="btn btn-primary cc-act-primary" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">Mở bài gốc ' + UI.icon('arrowUpRight', 15) + '</a>' : ''}
+          <button type="button" class="btn btn-tonal cc-act-ledger" data-cc-gift="${esc(id)}">${UI.icon('plus', 15)} Ghi sổ riêng</button>
+          ${ytUrl ? '<a class="btn btn-ghost cc-act-video" href="' + esc(ytUrl) + '" target="_blank" rel="noopener noreferrer">' + UI.icon('playCircle', 16) + ' Xem phát sóng ' + UI.icon('arrowUpRight', 13) + '</a>' : ''}
         </div>
       </header>
       ${detailAlert(record)}
@@ -453,7 +467,7 @@
           <h2>Tóm tắt hoàn cảnh</h2>
           ${record.summary ? '<p class="cc-summary-text">' + esc(record.summary) + '</p>' : ''}
           ${pointsHtml}
-          ${record.illness ? '<p class="cc-illness-line"><strong>Bệnh tật / sức khỏe:</strong> ' + esc(record.illness) + '</p>' : ''}
+          ${record.illness ? '<p class="cc-illness-line"><strong>Tình trạng sức khỏe:</strong> ' + esc(record.illness) + '</p>' : ''}
         </div>
         ${figureHtml}
       </section>` : ''}
@@ -461,15 +475,15 @@
       <section class="panel cc-info">
         <div class="cc-section-title">
           <h2>Thông tin hồ sơ</h2>
-          ${link ? '<a class="cc-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">Đối chiếu STK trên bài gốc ↗</a>' : ''}
+          ${link ? '<a class="cc-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">Đối chiếu STK trên bài gốc ' + UI.icon('arrowUpRight', 14) + '</a>' : ''}
         </div>
         <dl>${facts}</dl>
-        <p class="cc-provenance">Nhãn nhu cầu, mức độ ưu tiên và tóm tắt được phân loại tự động từ bài viết; số tài khoản ngân hàng không lưu trên hệ thống, hãy luôn mở bài gốc để đối chiếu trước khi chuyển tiền.</p>
+        <p class="cc-provenance">Nhãn nhu cầu, mức độ ưu tiên và tóm tắt được phân loại tự động từ bài viết gốc. Hệ thống không lưu số tài khoản ngân hàng; bạn hãy mở bài gốc để kiểm tra trước khi chuyển tiền.</p>
       </section>
       ${hasEpisodeBox ? `<section class="panel cc-episode-box">
         <div class="cc-section-title">
           <h2>Thông tin tập phát sóng</h2>
-          ${episodeLink ? '<a class="cc-link" href="' + esc(episodeLink) + '" target="_blank" rel="noopener noreferrer">Lưu trữ tập trên nguồn ↗</a>' : ''}
+          ${episodeLink ? '<a class="cc-link" href="' + esc(episodeLink) + '" target="_blank" rel="noopener noreferrer">Xem tập trên maiamgiadinhviet.vn ' + UI.icon('arrowUpRight', 14) + '</a>' : ''}
         </div>
         ${detailData?.episodeCast ? '<p class="cc-episode-cast">' + esc(detailData.episodeCast) + '</p>' : ''}
         ${sameCasesHtml}
@@ -526,19 +540,26 @@
     });
     screen.addEventListener('click', event => {
       const button = event.target.closest('button');
-      if (!button || !screen.contains(button)) return;
-      if (button.hasAttribute('data-cc-reset')) { reset(); UI.render(); }
-      else if (button.hasAttribute('data-cc-open')) UI.openCase(button.dataset.ccOpen);
-      else if (button.hasAttribute('data-cc-back')) UI.backFromCase();
-      else if (button.hasAttribute('data-cc-gift')) Ledger.openForm(button.dataset.ccGift);
-      else if (button.hasAttribute('data-cc-page')) {
-        const direction = button.dataset.ccPage;
-        page += Number(direction);
-        refreshResults();
-        const enabled = results.querySelector(`[data-cc-page="${direction}"]:not(:disabled)`) || results.querySelector('[data-cc-page]:not(:disabled)');
-        enabled?.focus({ preventScroll: true });
-        results.scrollIntoView({ block: 'start', behavior: 'instant' });
+      if (button && screen.contains(button)) {
+        if (button.hasAttribute('data-cc-reset')) { reset(); UI.render(); }
+        else if (button.hasAttribute('data-cc-open')) UI.openCase(button.dataset.ccOpen);
+        else if (button.hasAttribute('data-cc-back')) UI.backFromCase();
+        else if (button.hasAttribute('data-cc-gift')) Ledger.openForm(button.dataset.ccGift);
+        else if (button.hasAttribute('data-cc-page')) {
+          const direction = button.dataset.ccPage;
+          page += Number(direction);
+          refreshResults();
+          const enabled = results.querySelector(`[data-cc-page="${direction}"]:not(:disabled)`) || results.querySelector('[data-cc-page]:not(:disabled)');
+          enabled?.focus({ preventScroll: true });
+          results.scrollIntoView({ block: 'start', behavior: 'instant' });
+        }
+        return;
       }
+      if (event.target.closest('a, input, select, summary')) return;
+      const row = event.target.closest('.cc-table tbody tr');
+      if (!row || !screen.contains(row) || window.getSelection()?.toString()) return;
+      const openBtn = row.querySelector('[data-cc-open]');
+      if (openBtn) UI.openCase(openBtn.dataset.ccOpen);
     });
   }
 
