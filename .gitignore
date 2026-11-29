@@ -56,6 +56,14 @@
 !/app/public/index.html
 !/app/public/*.css
 !/app/public/*.js
+!/app/public/logo.svg
+!/app/public/favicon.svg
+!/app/public/favicon.ico
+!/app/public/apple-touch-icon.png
+!/app/public/icon-192.png
+!/app/public/icon-512.png
+!/app/public/og-card.png
+!/app/public/site.webmanifest
 !/app/public/assets/
 /app/public/assets/*
 !/app/public/assets/landscape.webp

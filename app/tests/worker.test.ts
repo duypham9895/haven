@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -325,5 +325,42 @@ describe("Public read-only catalog Worker API and privacy schema boundaries", ()
     expect(csp).toContain("img-src 'self' data: https://maiamgiadinhviet.vn");
     expect(htmlRes.headers.get("Permissions-Policy")).toContain("camera=()");
     expect(htmlRes.headers.get("Referrer-Policy")).toBe("no-referrer");
+  });
+
+  it("ships logo, favicon, manifest, and Open Graph assets wired in index.html", () => {
+    const publicDir = resolve(HERE, "../public");
+    const indexHtml = readFileSync(resolve(publicDir, "index.html"), "utf-8");
+    expect(indexHtml).not.toContain('href="data:,"');
+    for (const ref of [
+      'href="/favicon.ico"',
+      'href="/favicon.svg"',
+      'href="/apple-touch-icon.png"',
+      'href="/site.webmanifest"',
+      'content="https://haven.duypham.me/og-card.png"',
+    ]) {
+      expect(indexHtml, ref).toContain(ref);
+    }
+
+    for (const asset of [
+      "logo.svg",
+      "favicon.svg",
+      "favicon.ico",
+      "apple-touch-icon.png",
+      "icon-192.png",
+      "icon-512.png",
+      "og-card.png",
+      "site.webmanifest",
+    ]) {
+      expect(statSync(resolve(publicDir, asset)).size, asset).toBeGreaterThan(0);
+    }
+
+    const manifest = JSON.parse(readFileSync(resolve(publicDir, "site.webmanifest"), "utf-8")) as {
+      icons: Array<{ src: string }>;
+    };
+    expect(manifest.icons.map((i) => i.src)).toEqual([
+      "/icon-192.png",
+      "/icon-512.png",
+      "/favicon.svg",
+    ]);
   });
 });
