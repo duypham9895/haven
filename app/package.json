@@ -8,6 +8,7 @@
     "build": "cf build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "deploy": "cf deploy",
     "cf:types": "cf workers types"
   },
   "devDependencies": {
