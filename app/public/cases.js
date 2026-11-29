@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const UNKNOWN = '__unknown';
+  const RECENT_30 = '__recent30';
   const PAGE_SIZE = 12;
   const emptyFilters = {
     q: '',
@@ -34,6 +35,20 @@
   const yearOrder = (a, b) => collator.compare(b, a);
   const viNumber = number => number.toLocaleString('vi-VN');
   const showPersonal = () => !Ledger.problem() && Ledger.hasEntries();
+
+  function recentCutoff(rows = UI.cases) {
+    let latest = '';
+    for (const row of rows) {
+      if (row.status !== 'active') continue;
+      const iso = text(row.date).slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso > latest) latest = iso;
+    }
+    if (!latest && UI.asOf && !Number.isNaN(Date.parse(UI.asOf))) {
+      latest = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(UI.asOf));
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(latest)) return '';
+    return new Date(Date.parse(latest + 'T00:00:00Z') - 29 * 86400000).toISOString().slice(0, 10);
+  }
 
   const reviewReasonText = reason => {
     if (!reason) return '';
@@ -116,6 +131,7 @@
 
   function filterRows(stats, includePersonal) {
     const query = fold(filters.q);
+    const cutoff = filters.year === RECENT_30 ? recentCutoff(UI.cases) : '';
     const list = UI.cases.filter(record => {
       if (filters.status !== 'all' && record.status !== filters.status) return false;
       if (filters.review && !record.review) return false;
@@ -125,12 +141,17 @@
         const gotGift = stats.has(record.id);
         if ((filters.given === 'yes' && !gotGift) || (filters.given === 'no' && gotGift)) return false;
       }
+      if (filters.year === RECENT_30) {
+        const iso = text(record.date).slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !cutoff || iso < cutoff) return false;
+      } else if (filters.year && (sourceYear(record) || UNKNOWN) !== filters.year) {
+        return false;
+      }
       const dims = {
         need: record.need,
         parentStatus: record.parentStatus,
         province: record.province,
         group: record.group,
-        year: sourceYear(record),
         episode: record.episode,
       };
       for (const [key, value] of Object.entries(dims)) {
@@ -288,7 +309,7 @@
             ${select('province', 'Tỉnh / thành', options('province', r => r.province))}
             ${select('group', 'Nhóm hoàn cảnh', options('group', r => r.group))}
             ${select('episode', 'Tập', options('episode', r => r.episode))}
-            ${select('year', 'Năm đăng', options('year', sourceYear, yearOrder))}
+            ${select('year', 'Thời gian đăng', `<option value="${RECENT_30}"${filters.year === RECENT_30 ? ' selected' : ''}>30 ngày gần nhất</option>` + options('year', sourceYear, yearOrder))}
             ${select('status', 'Trạng thái hồ sơ', fixed('status', { active: 'Đang kêu gọi', vanished: 'Đã lưu trữ', all: 'Tất cả hồ sơ' }), '')}
             <div class="cc-checks">
               <label class="cc-check"><input type="checkbox" data-cc-filter="hasBankOnly" ${filters.hasBankOnly ? 'checked' : ''}> Chỉ hiện hồ sơ có số tài khoản</label>
@@ -563,5 +584,5 @@
     });
   }
 
-  window.Cases = { render, detail, bind, setFilters, reset };
+  window.Cases = { render, detail, bind, setFilters, reset, recentCutoff, RECENT_30 };
 })();
