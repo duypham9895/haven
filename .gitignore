@@ -40,6 +40,7 @@
 /app/*
 !/app/package.json
 !/app/package-lock.json
+!/app/.nvmrc
 !/app/tsconfig.json
 !/app/vitest.config.ts
 !/app/vite.config.ts
@@ -92,4 +93,3 @@ scraper/*.json
 /.github/workflows/*
 !/.github/workflows/ci.yml
 !/.github/workflows/sync-catalog.yml
-!/.github/workflows/deploy-worker.yml
