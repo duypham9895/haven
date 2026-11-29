@@ -1,5 +1,6 @@
 """End-to-end Playwright verification for public catalog + browser-local IndexedDB ledger."""
 import argparse
+import datetime
 import json
 import re
 from pathlib import Path
@@ -69,11 +70,21 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
         unknown_date_count = sum(1 for c in active_cases if not c["date"])
         p5_count = sum(1 for c in active_cases if c.get("priority") == 5)
         review_count = sum(1 for c in active_cases if c.get("review"))
-        episode_count = len({c["episode"] for c in active_cases if c["episode"] is not None})
+        active_dates = [
+            str(c.get("date") or "")[:10]
+            for c in active_cases
+            if re.match(r"^\d{4}-\d{2}-\d{2}$", str(c.get("date") or "")[:10])
+        ]
+        latest_iso = max(active_dates) if active_dates else ""
+        if latest_iso:
+            cutoff_iso = (datetime.date.fromisoformat(latest_iso) - datetime.timedelta(days=29)).isoformat()
+            recent_30d_count = sum(1 for d in active_dates if d >= cutoff_iso)
+        else:
+            recent_30d_count = 0
 
         # 1. Anonymous first visit: 4 public KPIs + transparency disclosure + modal
         expect(page.locator(".ov-stat strong").nth(0)).to_have_text(f"{len(active_cases):,}".replace(",", "."))
-        expect(page.locator(".ov-stat strong").nth(1)).to_have_text(str(episode_count))
+        expect(page.locator(".ov-stat strong").nth(1)).to_have_text(str(recent_30d_count))
         expect(page.locator(".ov-stat strong").nth(2)).to_have_text(str(p5_count))
         expect(page.locator(".ov-stat strong").nth(3)).to_have_text(str(review_count))
         expect(page.locator(".ov-resume")).to_contain_text("Bạn chưa ghi khoản nào trên trình duyệt này")
@@ -83,6 +94,11 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
             page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             page.screenshot(path=str(screenshots_dir / "desktop-overview-bottom.png"))
             page.evaluate("window.scrollTo(0, 0)")
+
+        page.locator(".ov-stat").nth(1).click()
+        expect(page.locator(".cc-result-title strong")).to_have_text(f"{recent_30d_count} hồ sơ")
+        expect(page.locator('[data-cc-filter="year"]')).to_have_value("__recent30")
+        page.locator('#nav a[href="#overview"]').click()
 
         page.locator(".notice-bar summary").click()
         expect(page.locator(".notice-bar")).to_have_attribute("open", "")
@@ -250,20 +266,31 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
         if screenshots_dir:
             page.screenshot(path=str(screenshots_dir / "desktop-ledger.png"))
 
-        # Personal stats now appear locally in Cases & Overview resume card (top 4 KPIs stay pure public catalog)
+        # Personal stats now appear locally in Cases, Overview KPIs 3 & 4, and resume card
         page.locator('#nav a[href="#cases"]').click()
         expect(page.locator(".cc-table th.cc-col-amount")).to_have_count(1)
         page.locator('[data-cc-filter="given"]').select_option("yes")
         expect(page.locator(".cc-result-title strong")).to_have_text("1 hồ sơ")
         expect(page.locator(".cc-table tbody .cc-col-amount")).to_contain_text("500.000 ₫")
 
+        p5_unfunded = p5_count - (1 if target_case.get("priority") == 5 else 0)
         page.locator('#nav a[href="#overview"]').click()
         expect(page.locator(".ov-resume")).to_contain_text("500.000 ₫")
-        expect(page.locator(".ov-stat strong").nth(2)).to_have_text(str(p5_count))
+        expect(page.locator(".ov-stat strong").nth(2)).to_have_text(str(p5_unfunded))
+        expect(page.locator(".ov-stat strong").nth(3)).to_have_text("1")
+
+        page.locator(".ov-stat").nth(2).click()
+        expect(page.locator(".cc-result-title strong")).to_have_text(f"{p5_unfunded} hồ sơ")
+        page.locator('#nav a[href="#overview"]').click()
+        page.locator(".ov-stat").nth(3).click()
+        expect(page.locator(".cc-result-title strong")).to_have_text("1 hồ sơ")
 
         # 4. Multi-user isolation: second anonymous browser context sees ZERO donations from Context 1
         ctx2 = browser.new_context(locale="vi-VN", viewport={"width": 1280, "height": 800})
         page2 = ctx2.new_page()
+        page2.goto(f"{url}#overview")
+        expect(page2.locator(".ov-stat strong").nth(2)).to_have_text(str(p5_count))
+        expect(page2.locator(".ov-stat strong").nth(3)).to_have_text(str(review_count))
         page2.goto(f"{url}#ledger")
         expect(page2.locator(".lg-stat strong")).to_have_text(["0 ₫", "0", "0", "0 ₫"])
         page2.locator('#nav a[href="#cases"]').click()
@@ -312,6 +339,9 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
         expect(page.locator(".cc-detail-metrics")).to_have_count(0)
         expect(page.locator(".cc-gifts")).to_have_count(1)
         expect(page.locator(".cc-gifts")).to_contain_text("Đã hủy")
+        page.locator('#nav a[href="#overview"]').click()
+        expect(page.locator(".ov-stat strong").nth(2)).to_have_text(str(p5_count))
+        expect(page.locator(".ov-stat strong").nth(3)).to_have_text(str(review_count))
 
         # Reset Cases filters so the responsive sweep checks the full populated catalog table
         page.goto(f"{url}#cases")

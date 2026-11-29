@@ -61,10 +61,11 @@
   }
 
   function rankedChart(rows) {
+    const provinceCount = [...counts(rows, 'province').keys()].filter(k => k !== UNKNOWN).length;
     const meta = {
       need: { overline: 'Theo nhu cầu cấp thiết', noun: 'nhu cầu', icon: 'layers', limit: 0 },
       parentStatus: { overline: 'Theo tình trạng cha mẹ', noun: 'tình trạng', icon: 'people', limit: 0 },
-      province: { overline: '6 tỉnh nhiều hồ sơ nhất', noun: 'tỉnh', icon: 'pin', limit: 6 },
+      province: { overline: provinceCount > 6 ? fmt(provinceCount) + ' tỉnh · 6 nhiều nhất' : 'Theo tỉnh/thành', noun: 'tỉnh', icon: 'pin', limit: 6 },
       group: { overline: 'Theo nhóm hoàn cảnh', noun: 'nhóm', icon: 'layers', limit: 0 },
     }[ranking] || { overline: 'Theo danh mục hoạt động', noun: 'mục', icon: 'layers', limit: 0 };
 
@@ -162,8 +163,19 @@
     const activeSupported = rows.filter(r => supportedIds.has(r.id)).length;
     const coveragePct = rows.length ? ((100 * activeSupported) / rows.length).toFixed(1).replace('.', ',') : '0';
 
+    const hasPersonal = !Ledger.problem() && gifts.length > 0;
+    const recentCutoffIso = Cases.recentCutoff(rows);
+    const recentRows = recentCutoffIso
+      ? rows.filter(r => {
+        const iso = String(r.date || '').slice(0, 10);
+        return /^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= recentCutoffIso;
+      })
+      : [];
+    const latestEpisode = rows.reduce((m, r) => (r.episode != null && r.episode > m ? r.episode : m), -1);
+
     const episodes = new Set(rows.map(r => r.episode).filter(v => v != null)).size;
     const p5All = rows.filter(r => r.priority === 5);
+    const p5Unfunded = p5All.filter(r => !supportedIds.has(r.id));
     const reviewRows = rows.filter(r => r.review);
     const noBankCount = rows.filter(r => !r.hasBankInfo).length;
     const dupBankCount = reviewRows.filter(r => String(r.reviewReason || '').includes('trung_stk')).length;
@@ -222,9 +234,15 @@
 
       <div class="ov-stats">
         ${stat('people', 'pine', 'Hoàn cảnh', fmt(rows.length), 'hồ sơ đang kêu gọi', 'data-open-list', 'Mở danh sách hoàn cảnh đang kêu gọi')}
-        ${stat('film', 'ochre', 'Tập phát sóng', fmt(episodes), 'tập', 'data-open-episodes', 'Mở bộ lọc theo tập')}
-        ${stat('alert', 'clay', 'Ưu tiên mức 5', fmt(p5All.length), 'hồ sơ đặc biệt gấp', filterAttrs({ priority: '5' }), 'Xem các hồ sơ mức 5 đặc biệt gấp')}
-        ${stat('layers', 'leaf', 'Cần kiểm tra', fmt(reviewRows.length), 'thiếu hoặc trùng STK', filterAttrs({ review: true }), 'Xem hồ sơ cần đối chiếu trực tiếp trên bài gốc')}
+        ${stat('calendar', 'ochre', 'Mới lên sóng', fmt(recentRows.length), 'trong 30 ngày', filterAttrs({ year: Cases.RECENT_30 }), 'Xem hồ sơ đăng trong 30 ngày gần nhất' + (latestEpisode >= 0 ? ' (mới nhất Tập ' + latestEpisode + ')' : ''))}
+        ${hasPersonal
+          ? stat('alert', 'clay', 'Mức 5 chưa góp', fmt(p5Unfunded.length), '/ ' + fmt(p5All.length) + ' hồ sơ gấp', filterAttrs({ priority: '5', given: 'no', sort: 'unfunded_first' }), 'Xem hồ sơ ưu tiên mức 5 bạn chưa ghi khoản góp')
+          : stat('alert', 'clay', 'Ưu tiên mức 5', fmt(p5All.length), 'hồ sơ đặc biệt gấp', filterAttrs({ priority: '5' }), 'Xem các hồ sơ mức 5 đặc biệt gấp')}
+        ${hasPersonal
+          ? (activeSupported > 0
+            ? stat('heart', 'leaf', 'Bạn đã đồng hành', fmt(activeSupported), 'hồ sơ (' + coveragePct + '%)', filterAttrs({ given: 'yes' }), 'Đã ghi ' + UI.money(amount) + ' qua ' + fmt(gifts.length) + ' lượt trên máy này')
+            : stat('heart', 'leaf', 'Bạn đã đồng hành', fmt(supportedIds.size), 'hồ sơ lưu trữ', filterAttrs({ given: 'yes', status: 'all' }), 'Đã ghi ' + UI.money(amount) + ' qua ' + fmt(gifts.length) + ' lượt trên máy này'))
+          : stat('layers', 'leaf', 'Cần kiểm tra', fmt(reviewRows.length), 'thiếu hoặc trùng STK', filterAttrs({ review: true }), 'Xem hồ sơ cần đối chiếu trực tiếp trên bài gốc')}
       </div>
 
       <div class="ov-charts">
@@ -274,19 +292,6 @@
     });
     root.querySelectorAll('[data-open-list]').forEach(button => {
       button.onclick = () => { Cases.reset(); UI.go('cases'); };
-    });
-    root.querySelectorAll('[data-open-episodes]').forEach(button => {
-      button.onclick = () => {
-        Cases.reset();
-        UI.go('cases');
-        requestAnimationFrame(() => {
-          const field = document.querySelector('[data-cc-filter="episode"]');
-          if (field) {
-            field.closest('details').open = true;
-            field.focus();
-          }
-        });
-      };
     });
     root.querySelectorAll('[data-cc-open]').forEach(button => {
       button.onclick = () => UI.openCase(button.dataset.ccOpen);
