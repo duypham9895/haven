@@ -303,9 +303,10 @@
 .lg-box-head h2 {
   min-width: 0;
   margin: 0;
-  font-size: 1.15rem;
+  font-family: var(--serif, "Lora", Georgia, serif);
+  font-size: 1.25rem;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--ink, #1c3d34);
 }
 
@@ -315,9 +316,10 @@
 
 .lg-box > h2 {
   margin: 0 0 1rem;
-  font-size: 1.15rem;
+  font-family: var(--serif, "Lora", Georgia, serif);
+  font-size: 1.25rem;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--ink, #1c3d34);
 }
 
@@ -840,11 +842,19 @@
   }
 
   .lg-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
+    gap: 8px;
   }
 
   .lg-actions .btn {
-    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .lg-actions .btn-primary {
+    order: -1;
+    grid-column: 1 / -1;
   }
 
   .lg-text {
@@ -1028,8 +1038,8 @@
 .lg-form input:not([type="checkbox"]):focus-visible,
 .lg-form select:focus-visible,
 .lg-form textarea:focus-visible {
-  outline: 2px solid var(--pine, #245743);
-  outline-offset: 1px;
+  outline: 2.5px solid #9d562c;
+  outline-offset: 2px;
   border-color: var(--pine, #245743);
 }
 
@@ -1044,7 +1054,7 @@
 .lg-radio input[type="radio"]:focus-visible,
 #gift-dialog button:focus-visible,
 #privacy-dialog button:focus-visible {
-  outline: 2px solid var(--pine, #245743);
+  outline: 2.5px solid #9d562c;
   outline-offset: 2px;
 }
 

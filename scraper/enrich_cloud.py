@@ -57,14 +57,14 @@ ENRICH_JSON_SCHEMA: dict[str, Any] = {
         },
         "summary": {
             "type": "string",
-            "description": "Tóm tắt 2-3 câu khách quan, giàu ngữ cảnh về nhân thân, sinh kế, biến cố và nhu cầu (tối đa 340 ký tự), không tên chủ TK hay STK.",
+            "description": "Tóm tắt 2-3 câu khách quan, mộc mạc, nêu rõ nhân thân, sinh kế, biến cố và nhu cầu (tối đa 340 ký tự). Tránh khuôn sáo ('hoàn cảnh đặc biệt khó khăn', 'rất hiểu chuyện'), không ghi tên chủ TK hay STK.",
         },
         "story_points": {
             "type": "array",
             "items": {"type": "string"},
             "minItems": 2,
             "maxItems": 4,
-            "description": "3-4 gạch đầu dòng súc tích theo 4 khía cạnh: (1) Nhân thân & học vấn, (2) Sinh kế người chăm sóc, (3) Bệnh tật & điều kiện sống, (4) Nhu cầu & ước mơ.",
+            "description": "3-4 gạch đầu dòng súc tích, không lặp lại nguyên câu của summary, theo 4 khía cạnh: (1) Nhân thân & học vấn, (2) Sinh kế người chăm sóc, (3) Sức khỏe & chỗ ở, (4) Nhu cầu & ước mơ.",
         },
         "priority": {
             "type": "integer",
@@ -100,11 +100,11 @@ def _build_openai_strict_schema() -> dict[str, Any]:
 _OPENAI_STRICT_SCHEMA: dict[str, Any] = _build_openai_strict_schema()
 
 SYSTEM_INSTRUCTION = (
-    "Bạn là biên tập viên tóm tắt hồ sơ nhân đạo bằng tiếng Việt có dấu chuẩn xác. "
+    "Bạn là biên tập viên tóm tắt hồ sơ nhân đạo bằng tiếng Việt tự nhiên, trực diện, có dấu chuẩn xác. "
     "Từ văn bản hoàn cảnh đã lọc thông tin ngân hàng, hãy trích xuất JSON cấu trúc theo đúng schema.\n"
-    "Quy tắc an toàn & riêng tư bắt buộc:\n"
+    "Quy tắc văn phong & riêng tư bắt buộc:\n"
     "1. KHÔNG nhắc số tài khoản, tên ngân hàng, số điện thoại hay tên chủ tài khoản.\n"
-    "2. KHÔNG chép nguyên văn cả bài; viết lại mạch lạc, trung lập, giữ đúng con số thực tế (tuổi, thu nhập, chi phí).\n"
+    "2. KHÔNG chép nguyên văn cả bài; dùng câu ngắn rõ chủ ngữ-vị ngữ, giữ đúng con số thực tế (tuổi, thu nhập, chi phí), tránh từ sáo rỗng ('hoàn cảnh đặc biệt khó khăn', 'vượt lên số phận', 'rất hiểu chuyện').\n"
     "3. Địa chỉ chỉ lấy cấp Xã/Phường, Quận/Huyện, Tỉnh/Thành phố; loại bỏ số nhà, thôn, xóm, ấp, tổ dân phố.\n"
     "4. Đánh giá priority đủ dải 1-5: 5=bệnh nặng/đột biến nguy kịch/mồ côi không nơi nương tựa; 4=khó khăn nặng đa tầng; "
     "3=khó khăn trung bình nhưng có điểm tựa một phần; 2=nhu cầu học tập/sinh kế nhẹ hơn; 1=tạm ổn hơn mức chung."

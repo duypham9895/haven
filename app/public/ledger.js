@@ -342,15 +342,15 @@
       : '';
 
     return '<section class="lg-view">' +
-      '<div class="lg-title"><div><h1>Sổ của tôi</h1><p>Tra cứu số tiền và từng lần hỗ trợ bạn tự ghi trên thiết bị này.</p></div>' +
+      '<div class="lg-title"><div><h1>Sổ của tôi</h1><p>Theo dõi các khoản hỗ trợ bạn tự ghi lại trên thiết bị này.</p></div>' +
       '<span class="lg-actions">' +
-        '<button type="button" class="btn btn-quiet" data-lg-action="export">Xuất JSON</button>' +
-        '<button type="button" class="btn btn-quiet" data-lg-action="import">Nhập JSON</button>' +
-        '<button class="btn btn-primary" data-lg-action="create" type="button">+ Ghi khoản đã góp</button>' +
+        '<button type="button" class="btn btn-quiet" data-lg-action="export">' + ui().icon('download', 15) + ' Xuất JSON</button>' +
+        '<button type="button" class="btn btn-quiet" data-lg-action="import">' + ui().icon('upload', 15) + ' Nhập JSON</button>' +
+        '<button class="btn btn-primary" data-lg-action="create" type="button">' + ui().icon('plus', 15) + ' Ghi khoản góp</button>' +
         '<input type="file" accept="application/json,.json" data-lg-import-file hidden>' +
       '</span></div>' +
       '<p class="lg-privacy-banner" role="note">' +
-        '<strong>Sổ chỉ lưu trên trình duyệt này:</strong> mọi khoản góp nằm trong bộ nhớ thiết bị của bạn (IndexedDB), không gửi lên máy chủ và không ai khác xem được. Sổ không tự đồng bộ giữa các máy; hãy dùng <strong>Xuất JSON</strong> để sao lưu trước khi đổi thiết bị hoặc xóa dữ liệu trình duyệt.' +
+        '<strong>Chỉ lưu trên thiết bị này:</strong> mọi khoản ghi nằm riêng trong trình duyệt của bạn, không gửi lên máy chủ. Dùng <strong>Xuất JSON</strong> để sao lưu trước khi đổi máy hoặc xóa dữ liệu trình duyệt.' +
       '</p>' +
       '<div class="lg-stats panel">' +
         metric('Tổng đã ghi', money(totalAmount)) +
@@ -359,7 +359,7 @@
         metric('Trung bình / lượt', money(avgAmount)) +
       '</div>' +
       '<form class="lg-filters panel" data-lg-filters>' +
-        '<div class="lg-period-bar"><span class="lg-period-label">Kỳ nhanh</span>' +
+        '<div class="lg-period-bar"><span class="lg-period-label">Khoảng thời gian</span>' +
         '<div class="switch" role="group" aria-label="Chọn nhanh khoảng thời gian">' +
           '<button type="button" data-lg-period="all" aria-pressed="' + (period === 'all') + '">Tất cả</button>' +
           '<button type="button" data-lg-period="month" aria-pressed="' + (period === 'month') + '">Tháng này</button>' +
@@ -370,7 +370,7 @@
           '<label>Từ ngày<input type="date" name="from" value="' + esc(filters.from) + '"></label>' +
           '<label>Đến ngày<input type="date" name="to" value="' + esc(filters.to) + '"></label>' +
           '<label>Người nhận<select name="caseId"><option value="">Tất cả hồ sơ</option>' + choices + '</select></label>' +
-          '<div class="lg-filter-actions"><button type="submit" class="btn btn-quiet">Lọc sổ</button>' +
+          '<div class="lg-filter-actions"><button type="submit" class="btn btn-quiet">Áp dụng</button>' +
           (anyFilter ? '<button type="button" class="lg-text" data-lg-action="reset">Xóa lọc</button>' : '') + '</div>' +
         '</div>' +
       '</form>' +
@@ -410,7 +410,7 @@
 
   function formHeader(title) {
     return '<div class="lg-modal-head"><h2 id="lg-dialog-title">' + esc(title) + '</h2>' +
-      '<button type="button" aria-label="Đóng biểu mẫu" class="lg-close" data-lg-action="close">×</button></div>';
+      '<button type="button" aria-label="Đóng biểu mẫu" class="lg-close" data-lg-action="close">' + ui().icon('close', 18) + '</button></div>';
   }
 
   async function finish(message) {
@@ -426,15 +426,15 @@
     const requestId = crypto.randomUUID();
     const maxDate = today();
     const el = showDialog('<form class="lg-form">' + formHeader('Ghi khoản đã góp') +
-      '<p class="lg-modal-note">Khoản góp chỉ lưu riêng trên trình duyệt này, không gửi lên máy chủ.</p>' +
+      '<p class="lg-modal-note">Khoản góp chỉ lưu trên trình duyệt này, không gửi lên máy chủ.</p>' +
       '<label>Tìm hồ sơ<input name="search" type="search" placeholder="Tên, mã hồ sơ hoặc tập"></label>' +
       '<label>Người nhận<select name="caseId" required></select></label>' +
       '<div class="lg-form-pair"><label>Số tiền (₫)<input name="amount" type="number" inputmode="numeric" min="1" step="1" max="9007199254740991" required placeholder="200000"><span class="lg-amount-preview" data-lg-amount-preview></span></label>' +
       '<label>Ngày thực góp<input name="date" type="date" value="' + esc(maxDate) + '" max="' + esc(maxDate) + '" required></label></div>' +
-      '<label>Ghi chú (tùy chọn)<textarea name="note" rows="2" maxlength="300" placeholder="Nội dung cần nhớ"></textarea></label>' +
+      '<label>Ghi chú (không bắt buộc)<textarea name="note" rows="2" maxlength="300" placeholder="Ví dụ: chuyển qua Vietcombank, góp cùng nhóm bạn..."></textarea></label>' +
       '<p class="lg-warning" role="alert" data-lg-error hidden></p>' +
       '<label class="lg-duplicate" hidden><input name="duplicate" type="checkbox">Đây là một khoản góp riêng, dù trùng ngày và số tiền.</label>' +
-      '<footer><button type="button" class="btn btn-quiet" data-lg-action="close">Quay lại</button>' +
+      '<footer><button type="button" class="btn btn-quiet" data-lg-action="close">Đóng</button>' +
       '<button type="submit" class="btn btn-primary">Lưu khoản góp</button></footer></form>');
     const form = el.querySelector('form');
     const { search, amount, date, note, duplicate } = form.elements;

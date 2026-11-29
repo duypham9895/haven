@@ -1,6 +1,7 @@
 """End-to-end Playwright verification for public catalog + browser-local IndexedDB ledger."""
 import argparse
 import json
+import re
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
@@ -165,6 +166,35 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
             expect(page.locator(".cc-related-wrap")).to_contain_text("Cùng Tập 214")
         if screenshots_dir:
             page.screenshot(path=str(screenshots_dir / f"desktop-case-{target_case['id']}.png"))
+            page.evaluate("window.scrollTo(0, 420)")
+            page.wait_for_timeout(150)
+            page.screenshot(path=str(screenshots_dir / f"desktop-case-{target_case['id']}-scrolled.png"))
+            page.evaluate("window.scrollTo(0, 0)")
+
+        # Sticky header check on desktop (overview + case detail)
+        page.evaluate("window.scrollTo(0, 500)")
+        page.wait_for_timeout(120)
+        mast_rect = page.locator(".mast").bounding_box()
+        assert mast_rect is not None and -1 <= mast_rect["y"] <= 1, mast_rect
+        expect(page.locator(".mast")).to_have_class(re.compile(r"\bis-stuck\b"))
+        page.evaluate("window.scrollTo(0, 0)")
+
+        # Case detail 3-action alignment & hover overlap on desktop
+        actions_check = page.evaluate("""() => {
+            const head = document.querySelector('.cc-detail-head')?.getBoundingClientRect();
+            const actions = document.querySelector('.cc-detail-actions')?.getBoundingClientRect();
+            const btns = [...document.querySelectorAll('.cc-detail-actions .btn')].map(el => ({
+                text: el.textContent.trim(),
+                h: el.getBoundingClientRect().height,
+            }));
+            return { headRight: head?.right, actionsRight: actions?.right, btns };
+        }""")
+        assert abs(actions_check["headRight"] - actions_check["actionsRight"]) <= 2, actions_check
+        assert all(b["h"] >= 40 for b in actions_check["btns"]), actions_check
+        assert not pairwise_overlap_check(page, ".cc-detail-actions .btn")
+        for btn_idx in range(page.locator(".cc-detail-actions .btn").count()):
+            page.locator(".cc-detail-actions .btn").nth(btn_idx).hover()
+            assert not pairwise_overlap_check(page, ".cc-detail-actions .btn")
         if target_case.get("summary"):
             expect(page.locator(".cc-summary-text")).to_contain_text(target_case["summary"][:30])
 
@@ -344,6 +374,24 @@ def run_e2e(url: str, screenshots_dir: Path | None = None) -> None:
                     assert check["h1ClearMast"], (vp, route, check)
                     assert check["footClearNav"], (vp, route, check)
                     assert not check["small"], (vp, route, check["small"])
+
+                # Mobile 3-action grid check + section-to-footer visGap >= 12px across all viewports
+                if route == f"case/{target_case['id']}" and vp[0] <= 640:
+                    mob_actions = page.evaluate("""() => {
+                        const actions = document.querySelector('.cc-detail-actions')?.getBoundingClientRect();
+                        const primary = document.querySelector('.cc-detail-actions .cc-act-primary')?.getBoundingClientRect();
+                        const btns = [...document.querySelectorAll('.cc-detail-actions .btn')].map(el => el.getBoundingClientRect().height);
+                        return { actionsW: actions?.width, primaryW: primary?.width, btns };
+                    }""")
+                    assert abs(mob_actions["actionsW"] - mob_actions["primaryW"]) <= 2, (vp, mob_actions)
+                    assert all(h >= 44 for h in mob_actions["btns"]), (vp, mob_actions)
+
+                foot_gap = page.evaluate("""() => {
+                    const main = document.querySelector('#main')?.getBoundingClientRect();
+                    const foot = document.querySelector('.site-foot')?.getBoundingClientRect();
+                    return main && foot ? foot.top - main.bottom : 999;
+                }""")
+                assert foot_gap >= 12, (vp, route, foot_gap)
 
         page.emulate_media(reduced_motion="reduce")
         expect(page.locator("#nav a").first).to_have_css("transition-duration", "0s")

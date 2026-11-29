@@ -18,7 +18,14 @@
     alert: '<path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
     shield: '<path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4Z"/><path d="m9.5 12 1.8 1.8 3.4-3.6"/>',
     external: '<path d="M13 4h7v7m-1-6-9 9m0-8H5v14h14v-5"/>',
-    video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>'
+    video: '<circle cx="12" cy="12" r="9"/><path d="M10 8.8l5.2 3.2L10 15.2V8.8Z"/>',
+    arrowLeft: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+    arrowUpRight: '<path d="M7 17 17 7M9 7h8v8"/>',
+    playCircle: '<circle cx="12" cy="12" r="9"/><path d="M10 8.8l5.2 3.2L10 15.2V8.8Z"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    download: '<path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/>',
+    upload: '<path d="M12 15V4m0 0-4 4m4-4 4 4M5 19h14"/>'
   };
   const aliases = {
     users: 'people', user: 'people', home: 'grid', family: 'people',
@@ -105,21 +112,21 @@
     el.innerHTML = `<div class="lg-form privacy-dialog-body">
       <div class="lg-modal-head">
         <h2 id="privacy-dialog-title">Minh bạch dữ liệu</h2>
-        <button type="button" aria-label="Đóng hộp thoại" class="lg-close" data-ui-action="close-privacy">×</button>
+        <button type="button" aria-label="Đóng hộp thoại" class="lg-close" data-ui-action="close-privacy">${icon('close', 18)}</button>
       </div>
       <div class="privacy-sections">
         <section>
-          <h3>1. Nguồn dữ liệu, hình ảnh và phân loại tự động</h3>
-          <p>Danh mục hoàn cảnh được tổng hợp hằng ngày từ trang chính thức <strong>maiamgiadinhviet.vn</strong>. Các thông tin như tóm tắt, nhu cầu, tình trạng gia đình và mức độ ưu tiên được rút trích tự động và hỗ trợ phân loại bằng AI để bạn lọc nhanh; ảnh đại diện trên trang chi tiết được tải trực tiếp từ maiamgiadinhviet.vn (không gửi referrer từ website).</p>
+          <h3>Nguồn dữ liệu, hình ảnh và phân loại tự động</h3>
+          <p>Danh mục hoàn cảnh được tổng hợp hằng ngày từ <strong>maiamgiadinhviet.vn</strong>. Tóm tắt, nhu cầu, tình trạng gia đình và mức độ ưu tiên được chuẩn hóa tự động kết hợp AI để bạn lọc nhanh; ảnh trên trang chi tiết tải trực tiếp từ maiamgiadinhviet.vn và không gửi referrer.</p>
         </section>
         <section>
-          <h3>2. Không lưu số tài khoản ngân hàng</h3>
-          <p>Máy chủ của website không lưu số tài khoản hay tên chủ tài khoản ngân hàng. Bạn hãy luôn mở bài gốc trên <strong>maiamgiadinhviet.vn</strong> để kiểm tra trực tiếp thông tin nhận hỗ trợ trước khi chuyển tiền.</p>
+          <h3>Không lưu số tài khoản ngân hàng</h3>
+          <p>Máy chủ không lưu số tài khoản hay tên chủ tài khoản ngân hàng. Bạn hãy luôn mở bài gốc trên <strong>maiamgiadinhviet.vn</strong> để đối chiếu thông tin nhận hỗ trợ trước khi chuyển khoản.</p>
         </section>
         <section>
-          <h3>3. Sổ quyên góp cá nhân chỉ nằm trên máy bạn</h3>
-          <p>Mọi khoản bạn ghi trong mục <strong>Sổ của tôi</strong> chỉ lưu trong bộ nhớ trình duyệt (IndexedDB) trên đúng thiết bị này, không gửi lên máy chủ. Không ai khác kể cả người vận hành trang biết bạn đã góp bao nhiêu, và bạn cũng không xem được sổ của người khác.</p>
-          <p>Vì không đồng bộ qua máy chủ, dữ liệu không tự chuyển giữa điện thoại và máy tính. Hãy dùng nút <strong>Xuất JSON</strong> và <strong>Nhập JSON</strong> trong mục Sổ của tôi để sao lưu hoặc chuyển sang máy khác.</p>
+          <h3>Sổ quyên góp chỉ nằm trên máy bạn</h3>
+          <p>Mọi khoản bạn ghi trong mục <strong>Sổ của tôi</strong> chỉ lưu trong bộ nhớ trình duyệt (IndexedDB) trên thiết bị này, không gửi lên máy chủ. Không ai khác kể cả người vận hành trang biết bạn đã góp bao nhiêu, và bạn cũng không xem được sổ của người khác.</p>
+          <p>Vì không đồng bộ qua máy chủ, dữ liệu không tự chuyển giữa điện thoại và máy tính. Hãy dùng <strong>Xuất JSON</strong> và <strong>Nhập JSON</strong> trong mục Sổ của tôi để sao lưu hoặc chuyển sang máy khác.</p>
         </section>
       </div>
       <footer>
@@ -137,6 +144,14 @@
   function bindGlobalUi() {
     if (uiBound) return;
     uiBound = true;
+    const sentinel = document.querySelector('.mast-sentinel');
+    const mast = document.querySelector('.mast');
+    if (sentinel && mast && 'IntersectionObserver' in window) {
+      new IntersectionObserver(
+        ([entry]) => mast.classList.toggle('is-stuck', !entry.isIntersecting),
+        { threshold: 0 },
+      ).observe(sentinel);
+    }
     const pDlg = document.getElementById('privacy-dialog');
     if (pDlg && !('closedBy' in HTMLDialogElement.prototype)) {
       pDlg.addEventListener('click', event => {
@@ -173,6 +188,8 @@
     if (tab === 'overview') Overview.bind(main);
     document.title = (main.querySelector('h1')?.textContent || 'Sổ đồng hành') + ' · Mái ấm gia đình Việt';
     if (current !== lastRoute) {
+      document.querySelector('#toast')?.classList.remove('show');
+      clearTimeout(toastTimer);
       const restore = lastRoute.startsWith('case/') && current === previousVisit?.origin;
       if (pendingFocus) main.focus({ preventScroll: true });
       window.scrollTo(0, restore ? previousVisit.offset : 0);
